@@ -1,0 +1,278 @@
+import {BRANCHES,inferMapping,normalizeRows,generateDemo,analyze,mergeRecords,parseDate} from './engine.mjs';
+import {readFiles,csvTemplate,downloadCSV} from './files.mjs';
+import {loadState,saveState} from './storage.mjs';
+import {validateBackup} from './backup.mjs';
+import {renderBars,renderLines,renderHeatmap} from './charts.mjs';
+import {summarizeHistory} from './history.mjs';
+
+const $=id=>document.getElementById(id);
+const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+const nf=new Intl.NumberFormat('es-MX',{maximumFractionDigits:1});
+const mf=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0});
+const compact=new Intl.NumberFormat('es-MX',{notation:'compact',maximumFractionDigits:1});
+const MONTHS=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const fmt=v=>finite(v)?nf.format(v):'—';
+const money=v=>finite(v)?mf.format(v):'—';
+const dateText=(date,long=false)=>date?new Intl.DateTimeFormat('es-MX',{day:'2-digit',month:long?'long':'short',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z')):'Sin registros';
+const shortDate=date=>date?date.slice(8,10)+'/'+date.slice(5,7)+'/'+date.slice(0,4):'—';
+const branchName=id=>BRANCHES.find(b=>b.id===id)?.name||(id==='all'?'Todas las sucursales':id);
+const branchColor=id=>BRANCHES.find(b=>b.id===id)?.color||'#3A6EA5';
+const fieldNames={date:'Fecha de venta',hour:'Hora de compra',branch:'Sucursal',code:'Código de producto',product:'Nombre de producto',kg:'Peso real en kilos, si existe',quantity:'Cantidad vendida',measureUnit:'Unidad de medida de la cantidad',amount:'Importe de venta · MXN',unit:'Presentación / clasificación',ticket:'Folio de nota o ticket',lineId:'ID de renglón, si existe',cancelled:'Indicador de cancelación',movement:'Tipo de movimiento'};
+const descriptors={
+ resumen:['EL PANORAMA DE TU OPERACIÓN','Cada sucursal, mejor preparada.','Encuentra el ritmo de tus ventas y prepara las próximas decisiones.'],
+ patrones:['DIRECCIÓN Y ANÁLISIS','Conoce el ritmo de la venta.','Días, meses y fechas que ayudan a preparar la operación.'],
+ productos:['PRODUCTOS Y PRESENTACIONES','Cada producto cuenta una historia.','Consulta kilos, importes y presentaciones con el histórico seleccionado.'],
+ horarios:['DÍAS Y HORARIOS','La actividad, hora por hora.','Una vista de las compras reales para conversar sobre cobertura y trabajo.'],
+ planeacion:['JEFES DE PISO','Prepara los próximos días.','Referencias de venta para cada sucursal a partir de días comparables.'],
+ calendario:['CONTEXTO DE LA OPERACIÓN','Las fechas también cuentan.','Distingue cierres conocidos, temporadas y fechas importantes.'],
+ antecedentes:['MEMORIA DE VENTAS','Tus antecedentes, en un solo lugar.','Carga, conserva y conoce el contenido de tus bases antes de analizarlas.'],
+ operacion:['SIGUIENTE ETAPA','La operación que estamos preparando.','El camino acordado para conectar clientes, sucursales y CEDIS.']
+};
+const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
+document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=`<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[el.dataset.icon]||icons.overview}</svg>`;});
+
+let state=null,analysis=null,pendingImport=null,toastTimer=null,saveSequence=0,productPage=0;
+let historyCache=null,historyRecords=null,historySources=null;
+const selectedMetric=()=>$('metricFilter').value||'kg';
+const metricValue=row=>row?.[selectedMetric()];
+const metricFormat=value=>selectedMetric()==='amount'?money(value):`${fmt(value)} kg`;
+const chartFormat=value=>selectedMetric()==='amount'?money(value):fmt(value);
+const unit=()=>selectedMetric()==='amount'?'MXN':'kg';
+const filters=()=>({branch:$('branchFilter').value,product:$('productFilter').value,start:$('fromFilter').value,end:$('toFilter').value,metric:selectedMetric(),planningStart:$('planningStart').value});
+const currentView=()=>location.hash==='#datos'?'antecedentes':location.hash.slice(1) in descriptors?location.hash.slice(1):'resumen';
+const percent=(value,total)=>finite(value)&&finite(total)&&total>0?nf.format(value/total*100)+' %':'—';
+function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('warning',error);$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
+async function persist(){if(!state)return;const sequence=++saveSequence;$('saveStatus').textContent='Guardando en este navegador…';try{await saveState({...state,filters:filters(),version:1});if(sequence===saveSequence)$('saveStatus').textContent='Guardado en este navegador';}catch(error){$('saveStatus').textContent='No se pudo guardar: conserva tus archivos';toast(error.message||'No se pudo guardar la información.',true);}}
+function metricCard(label,value,note,accent=''){return `<article class="metric-card${accent?' '+accent:''}"><span class="metric-label">${e(label)}</span><strong class="metric-value">${e(value)}</strong><span class="metric-note">${e(note)}</span></article>`;}
+function table(headers,rows,empty='No hay registros con estos filtros.'){return `<table class="data-table"><thead><tr>${headers.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="table-empty">${e(empty)}</td></tr>`}</tbody></table>`;}
+function empty(target,text='No hay registros con estos filtros.'){target.innerHTML=`<div class="empty-state"><strong>Sin información para esta vista</strong><p>${e(text)}</p></div>`;}
+function resetDateRange(){const dates=state.records.map(r=>r.date).sort();$('fromFilter').value=dates[0]||'';$('toFilter').value=dates.at(-1)||'';}
+function setProductOptions(value='all'){
+ const items=[...new Map(state.records.map(r=>[r.code,r.product])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'es'));
+ $('productFilter').innerHTML='<option value="all">Todos los productos</option>'+items.map(([code,name])=>`<option value="${e(code)}">${e(name)} · ${e(code)}</option>`).join('');
+ $('productFilter').value=items.some(([code])=>code===value)?value:'all';
+}
+function restoreFilters(saved={}){resetDateRange();$('branchFilter').value=BRANCHES.some(b=>b.id===saved.branch)?saved.branch:'all';$('metricFilter').value=saved.metric==='amount'?'amount':'kg';setProductOptions(saved.product);if(saved.start)$('fromFilter').value=saved.start;if(saved.end)$('toFilter').value=saved.end;if(saved.planningStart)$('planningStart').value=saved.planningStart;}
+function updateDatasetChrome(){
+ const demo=!!state.meta?.demo;$('datasetBadge').textContent=demo?'Demostración':'Ventas cargadas';$('datasetBadge').className='badge '+(demo?'amber':'green');
+ $('sourceCount').textContent=demo?'Demo':String(state.sources.length);
+ $('datasetNotice').hidden=!demo;
+ const dates=state.records.map(r=>r.date).sort();$('dataPeriod').textContent=dates.length?`${dateText(dates[0])} – ${dateText(dates.at(-1))}`:'Carga un histórico para empezar';
+}
+function refresh(recompute=true){
+ if(!state)return;
+ const f=filters(),view=currentView(),independent=['antecedentes','calendario','operacion'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
+ $('filterError').hidden=independent||!invalid;
+ if(invalid&&!independent){$('filterError').textContent='La fecha inicial debe ser igual o anterior a la fecha final.';return;}
+ if(independent){if(recompute)analysis=null;}else if(recompute||!analysis)analysis=analyze(state.records,state.calendar,f);
+ const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
+ $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
+ const d=descriptors[view];$('pageEyebrow').textContent=d[0];$('pageTitle').textContent=d[1];$('pageDescription').textContent=d[2];
+ const navigationLabel=document.querySelector(`[data-view="${view}"]`);$('breadcrumbCurrent').textContent=navigationLabel?Array.from(navigationLabel.childNodes).filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim():d[1];
+ document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==`view-${view}`);
+ document.querySelectorAll('[data-view]').forEach(el=>{if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+ $('globalFilters').hidden=['antecedentes','calendario','operacion'].includes(view);
+ $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='horarios')renderHours();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else renderRoadmap();
+ document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');
+}
+function renderSummary(){
+ const s=analysis.summary;
+ $('summaryMetrics').innerHTML=metricCard('Kilos vendidos',finite(s.kg)?compact.format(s.kg)+' kg':'—',s.missingKgRows?`${fmt(s.missingKgRows)} renglones sin peso real`:'Peso real registrado','volume')+metricCard('Importe de venta',finite(s.amount)?'$'+compact.format(s.amount):'—',s.missingAmountRows?'Importe parcial · MXN':'Pesos mexicanos · MXN')+metricCard('Días con registros',fmt(s.dates),`${fmt(s.branches)} sucursales · ${fmt(s.products)} productos`)+metricCard(s.operations===null?'Folios identificados':'Operaciones',fmt(s.operations??s.ticketCount),s.operations===null?'Cobertura de folios incompleta':'Folio distinto por sucursal y fecha');
+ $('trendUnit').textContent=unit();
+ renderLines($('summaryTrend'),[{label:selectedMetric()==='kg'?'Kilos vendidos':'Importe de venta',color:'#5798d2',values:monthSlots(analysis.monthly)}],{unit:unit(),format:chartFormat});
+ renderBars($('branchChart'),analysis.coverage.map(b=>({label:b.name,value:metricValue(b),color:b.color})),{unit:unit(),format:chartFormat,maxItems:3});
+ const total=metricValue(s);$('branchChartNote').textContent=finite(total)?`${metricFormat(total)} en el periodo seleccionado. Los kilos y el importe se analizan por separado.`:'No hay una medida válida para este periodo.';
+ renderBars($('summaryWeekdays'),analysis.weekdays.map(d=>({label:d.label,value:selectedMetric()==='kg'?d.avgKg:d.avgAmount,color:'#5798d2',detail:`${d.days} días-sucursal con registros`})),{unit:unit(),format:chartFormat,maxItems:7});
+ const top=analysis.products.filter(p=>finite(metricValue(p))).slice(0,5),max=top.reduce((m,p)=>Math.max(m,metricValue(p)),0);
+ $('topProducts').innerHTML=top.length?top.map(p=>`<div class="product-summary"><div class="stat-row"><span class="product-name">${e(p.product)}<small>${e(p.code)}</small></span><strong>${e(metricFormat(metricValue(p)))}</strong></div><div class="progressbar"><span style="width:${max>0?Math.max(0,metricValue(p))/max*100:0}%"></span></div></div>`).join(''):'<div class="empty-state">Sin productos para estos filtros.</div>';
+ $('summaryCoverage').innerHTML=analysis.coverage.map(b=>`<div class="coverage-item"><strong><span class="branch-dot" style="background:${b.color}"></span>${e(b.name)}</strong><span>${b.first?e(dateText(b.first)+' – '+dateText(b.last)):'Sin registros'}</span><div class="stat-row"><span>Días con registros</span><b>${fmt(b.days)}</b></div><div class="stat-row"><span>Cierres declarados</span><b>${fmt(b.closedDays)}</b></div><div class="stat-row"><span>Días sin registro ni cierre</span><b>${fmt(b.missingDates)}</b></div></div>`).join('');
+}
+function monthSlots(monthly){
+ if(!monthly.length)return[];const first=monthly[0].date,last=monthly.at(-1).date;const out=[];let year=+first.slice(0,4),month=+first.slice(5,7);
+ while(`${year}-${String(month).padStart(2,'0')}-01`<=last&&out.length<360){const row=monthly.find(m=>m.year===year&&m.month===month);out.push({label:`${MONTHS[month-1]} ${String(year).slice(2)}`,value:row?metricValue(row):null});if(++month>12){year++;month=1;}}
+ return out;
+}
+function renderPatterns(){
+ const good=analysis.weekdays.filter(d=>finite(selectedMetric()==='kg'?d.avgKg:d.avgAmount)).sort((a,b)=>(selectedMetric()==='kg'?b.avgKg:b.avgAmount)-(selectedMetric()==='kg'?a.avgKg:a.avgAmount));
+ const peaks=[...analysis.daily].filter(d=>finite(metricValue(d))).sort((a,b)=>metricValue(b)-metricValue(a));
+ $('patternMetrics').innerHTML=metricCard('Día con mayor promedio',good[0]?.label||'—',good[0]?metricFormat(selectedMetric()==='kg'?good[0].avgKg:good[0].avgAmount)+' por día-sucursal':'Sin registros comparables')+metricCard('Mayor fecha observada',peaks[0]?shortDate(peaks[0].date):'—',peaks[0]?metricFormat(metricValue(peaks[0])):'Sin datos')+metricCard('Meses con registros',fmt(analysis.monthly.length),'No se completan meses sin datos')+metricCard('Días-sucursal comparables',fmt(analysis.summary.branchDays),'Se excluyen cierres declarados');
+ renderLines($('yearChart'),analysis.monthlyByYear.map((y,i)=>({label:String(y.year),color:['#5798d2','#67b394','#d9ad55','#b185cc'][i%4],values:MONTHS.map((label,index)=>({label,value:metricValue(y.values.find(v=>v.month===index+1))??null}))})),{unit:unit(),format:chartFormat});
+ renderBars($('patternWeekdays'),analysis.weekdays.map(d=>({label:d.label,value:selectedMetric()==='kg'?d.avgKg:d.avgAmount,color:'#5798d2'})),{unit:unit(),format:chartFormat,maxItems:7});
+ $('peakDates').innerHTML=peaks.length?table(['Fecha','Venta registrada','Renglones'],peaks.slice(0,7).map(p=>[e(dateText(p.date)),`<strong>${e(metricFormat(metricValue(p)))}</strong>`,fmt(p.rows)])):'<div class="empty-state">Sin registros en este periodo.</div>';
+}
+function productRows(){let items=analysis.products;const query=$('productSearch').value.trim().toLocaleLowerCase('es');if(query)items=items.filter(p=>`${p.code} ${p.product}`.toLocaleLowerCase('es').includes(query));items=[...items];if($('productSort').value==='name')items.sort((a,b)=>a.product.localeCompare(b.product,'es'));else if($('productSort').value==='rows')items.sort((a,b)=>b.rows-a.rows);return items;}
+function renderProducts(){
+ const items=productRows(),pageSize=25,pages=Math.max(1,Math.ceil(items.length/pageSize));productPage=Math.min(productPage,pages-1);const shown=items.slice(productPage*pageSize,(productPage+1)*pageSize);
+ $('productTable').innerHTML=table(['Producto / código','Kilos','Importe · MXN','Presentaciones','Renglones'],shown.map(p=>[`<span class="product-name">${e(p.product)}<small>${e(p.code)}</small></span>`,e(fmt(p.kg)),e(money(p.amount)),e(p.units.join(', ')||'No indicada'),e(fmt(p.rows))]))+`<div class="table-pagination"><span>${fmt(items.length)} productos · Página ${productPage+1} de ${pages}</span><div><button class="btn ghost small" type="button" data-product-page="-1" ${productPage===0?'disabled':''}>Anterior</button><button class="btn ghost small" type="button" data-product-page="1" ${productPage>=pages-1?'disabled':''}>Siguiente</button></div></div>`;
+ renderBars($('productChart'),items.slice(0,12).map(p=>({label:p.product,value:metricValue(p),color:'#5798d2'})),{unit:unit(),format:chartFormat,maxItems:12});
+}
+function renderHours(){
+ const s=analysis.summary,timed=analysis.records.filter(r=>r.hour!==null);const cells=analysis.hourly.filter(c=>c.hasData&&finite(selectedMetric()==='kg'?c.avgKg:c.avgAmount));const peak=[...cells].sort((a,b)=>(selectedMetric()==='kg'?b.avgKg:b.avgAmount)-(selectedMetric()==='kg'?a.avgKg:a.avgAmount))[0];
+ $('hourMetrics').innerHTML=metricCard('Renglones con hora',fmt(timed.length),`${percent(timed.length,s.rows)} del conjunto seleccionado`)+metricCard('Franja con mayor promedio',peak?String(peak.hour).padStart(2,'0')+':00':'—',peak?`${peak.label} · ${metricFormat(selectedMetric()==='kg'?peak.avgKg:peak.avgAmount)}`:'Sin hora válida')+metricCard('Renglones sin hora',fmt(s.missingHourRows),'Se conservan en los totales de venta')+metricCard(s.operations===null?'Folios identificados':'Operaciones',fmt(s.operations??s.ticketCount),s.operations===null?'Renglones no equivalen a clientes':'No representa personas distintas');
+ renderHeatmap($('hourHeatmap'),analysis.hourly.map(c=>({day:c.weekday,hour:c.hour,value:c.hasData?(selectedMetric()==='kg'?c.avgKg:c.avgAmount):null,count:c.activeDays})),{unit:unit(),format:chartFormat});
+ const hours=Array.from({length:24},(_,hour)=>{const hs=analysis.hourly.filter(c=>c.hour===hour&&c.hasData&&finite(metricValue(c)));return{label:String(hour).padStart(2,'0')+':00',value:hs.length?hs.reduce((sum,c)=>sum+metricValue(c),0):null,color:'#5798d2'};});
+ renderBars($('hourChart'),hours,{unit:unit(),format:chartFormat,maxItems:24});
+}
+function renderPlanning(){
+ $('planningTable').innerHTML=table(['Fecha','Sucursal','Referencia · kg','Referencia · MXN','Días comparables','Estado'],analysis.planning.map(p=>[`${e(dateText(p.date))}<small class="cell-note">${e(p.label)}</small>`,`<span class="branch-dot" style="background:${branchColor(p.branch)}"></span>${e(branchName(p.branch))}`,e(fmt(p.kg)),e(money(p.amount)),`${e(p.kgSamples)} con kilos / ${e(p.amountSamples)} con importe`,`<span class="badge ${p.closed?'amber':p.hasReference?'blue':'muted'}">${p.closed?'Cierre declarado':p.hasReference?'Referencia histórica':'Histórico insuficiente'}</span>`]),'Selecciona un periodo con ventas para construir referencias.');
+}
+function renderCalendar(){
+ const items=[...state.calendar].sort((a,b)=>a.start.localeCompare(b.start));
+ $('calendarList').innerHTML=items.length?items.map(c=>`<article class="calendar-event"><div class="stat-row"><span class="badge ${c.type==='cierre'?'amber':'blue'}">${c.type==='cierre'?'Cierre operativo':'Fecha importante'}</span><button class="btn ghost small" type="button" data-remove-event="${e(c.id)}" aria-label="Quitar ${e(c.title)}">Quitar</button></div><h3>${e(c.title)}</h3><p>${e(branchName(c.branch))} · ${e(shortDate(c.start))} – ${e(shortDate(c.end))}</p>${c.note?`<p class="muted-text">${e(c.note)}</p>`:''}</article>`).join(''):'<div class="empty-state"><strong>El calendario está listo para tus fechas</strong><p>Agrega cierres conocidos y eventos. Las fechas de la demostración se retiran al reemplazarla por tus ventas.</p></div>';
+}
+function renderData(){
+ const history=getHistory(),s=history.summary,rows=s.rows;
+ $('dataPeriod').textContent=s.first?`${dateText(s.first)} – ${dateText(s.last)}`:'Sin antecedentes cargados';
+ $('historyMetrics').innerHTML=metricCard('Registros de venta',fmt(rows),`${fmt(s.productsCount)} productos · ${fmt(s.branchesCount)} sucursales`)+metricCard('Años registrados',fmt(s.yearsCount),history.years.map(y=>y.year).join(' · ')||'Sin años registrados')+metricCard('Meses con registros',fmt(s.monthsCount),'Periodos distintos de año y mes')+metricCard('Días con registros',fmt(s.daysCount),`${fmt(s.hoursCount)} franjas horarias presentes`);
+ $('dataStatus').innerHTML=[['Conjunto activo',state.meta.demo?'Demostración sintética':'Antecedentes cargados'],['Primera venta registrada',s.first?shortDate(s.first):'—'],['Última venta registrada',s.last?shortDate(s.last):'—'],['Archivos incorporados',state.meta.demo?'Demostración':fmt(state.sources.length)],['Con peso real',`${fmt(rows-s.missingKgRows)} · ${percent(rows-s.missingKgRows,rows)}`],['Última incorporación',state.meta.importedAt?new Date(state.meta.importedAt).toLocaleString('es-MX'):'Demostración']].map(([label,value])=>`<div class="stat-row"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join('')+'<div class="history-backups"><button type="button" class="btn secondary small" id="backupState">Descargar respaldo</button><button type="button" class="btn ghost small" id="restoreState">Restaurar respaldo</button></div><p class="form-help">El enlace y el código no contienen tus bases. Cada navegador conserva su propia información; utiliza el respaldo para trasladarla.</p>';
+ const oldYear=$('historyYear').value;
+ $('historyYear').innerHTML='<option value="all">Todos los años</option>'+history.years.map(y=>`<option value="${y.year}">${y.year}</option>`).join('');
+ $('historyYear').value=history.years.some(y=>String(y.year)===oldYear)?oldYear:'all';
+ $('historyYears').innerHTML=history.years.map(y=>`<button type="button" class="history-year" data-history-year="${y.year}" aria-pressed="${String(y.year)===String($('historyYear').value)}"><strong>${y.year}</strong><span>${fmt(y.rows)} registros</span><small>${y.months.map(m=>MONTHS[m-1]).join(' · ')}</small></button>`).join('')||'<p>No hay años registrados.</p>';
+ renderHistoryPeriods();
+ $('historyBranches').innerHTML=table(['Sucursal','Registros','Días con información','Primera venta','Última venta','Horas presentes'],BRANCHES.map(b=>{const row=history.branches.find(r=>r.branch===b.id);return[`<span class="branch-dot" style="background:${b.color}"></span>${e(b.name)}`,e(fmt(row?.rows??0)),e(fmt(row?.days??0)),e(row?.first?shortDate(row.first):'Sin registros'),e(row?.last?shortDate(row.last):'Sin registros'),e(row?row.hours.length+' de 24':'—')];}));
+ $('sourcesTable').innerHTML=table(['Archivo / hoja','Incorporado el','Registros leídos','Conservados','Periodo de ventas'],history.sources.map(source=>[`${e(source.name)}<small class="cell-note">${e(source.sheet||source.encoding||'Archivo de ventas')}</small>`,e(source.importedAt?new Date(source.importedAt).toLocaleString('es-MX'):'Sin fecha de carga registrada'),e(fmt(source.rows)),e(fmt(source.accepted)),e(source.first?`${shortDate(source.first)} – ${shortDate(source.last)}`:'Sin registros incorporados')]),state.meta.demo?'La demostración usa registros ficticios; todavía no hay archivos incorporados.':'No hay archivos registrados.');
+ const warnings=[...(state.lastImport?.warnings||[])];
+ if(s.missingHourRows)warnings.push(`${fmt(s.missingHourRows)} registros sin hora válida. Se conservan en los totales y no se asignan a medianoche.`);
+ if(s.missingKgRows)warnings.push(`${fmt(s.missingKgRows)} registros sin peso real. No se convierten cajas ni combos a kilos fijos.`);
+ if(s.missingAmountRows)warnings.push(`${fmt(s.missingAmountRows)} registros sin importe. El dato ausente no equivale a cero.`);
+ const stats=state.lastImport?.stats;
+ $('qualityList').innerHTML=(stats?`<div class="notice"><div class="notice-copy"><strong>Última importación</strong><p>${fmt(stats.accepted)} incorporados · ${fmt(stats.rejected)} rechazados · ${fmt(stats.excluded)} cancelados o movimientos excluidos · ${fmt(stats.duplicates)} duplicados identificados.</p></div></div>`:'')+(warnings.length?`<ul class="status-list">${warnings.map(w=>`<li>${e(w)}</li>`).join('')}</ul>`:'<p>Todos los registros conservados tienen fecha, hora, kilos e importe válidos.</p>')+(state.lastImport?.issues?.length?`<details><summary>Ver observaciones de los registros (${fmt(state.lastImport.issues.length)})</summary>${table(['Fila','Campo','Observación'],state.lastImport.issues.slice(0,100).map(i=>[e(i.row),e(fieldNames[i.field]||i.field),e(i.reason)]))}</details>`:'');
+ const localMode=location.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+ $('loadLocalPath').disabled=!localMode;$('localFilePath').disabled=!localMode;
+ $('localPathHelp').textContent=localMode?'Escribe una ruta dentro de la carpeta Empresa_Codex, absoluta o relativa a esa carpeta. Solo se lee el archivo que indiques; no se modifica.':'La lectura por ruta requiere abrir Iniciar Granjita.cmd y entrar a http://127.0.0.1:4173. Desde este enlace utiliza Seleccionar archivos.';
+}
+function getHistory(){
+ if(historyRecords!==state.records||historySources!==state.sources){historyCache=summarizeHistory(state.records,state.sources);historyRecords=state.records;historySources=state.sources;}
+ return historyCache;
+}
+function renderHistoryPeriods(){
+ const year=$('historyYear').value,branch=$('historyBranch').value;
+ const scoped=year==='all'&&branch==='all'?getHistory():summarizeHistory(state.records.filter(r=>(year==='all'||r.date.startsWith(year+'-'))&&(branch==='all'||r.branch===branch)));
+ $('historyMonths').innerHTML=table(['Año / mes','Registros','Días con información','Primer día','Último día','Horas presentes'],scoped.months.map(m=>[`${e(MONTHS[m.month-1])} ${m.year}`,e(fmt(m.rows)),e(fmt(m.days)),e(shortDate(m.first)),e(shortDate(m.last)),e(m.hours.length+' de 24')]),'No hay registros para este año y sucursal.');
+ const present=new Map(scoped.hours.map(h=>[h.hour,h]));
+ $('historyHours').innerHTML=Array.from({length:24},(_,hour)=>{const item=present.get(hour);return `<span class="history-hour${item?' present':''}" title="${item?fmt(item.rows)+' registros en '+fmt(item.days)+' días':'Sin registros'}"><strong>${String(hour).padStart(2,'0')}:00</strong><small>${item?fmt(item.rows):'Sin registros'}</small></span>`;}).join('');
+ $('historyHoursNote').textContent=`${fmt(scoped.summary.hoursCount)} de 24 franjas con registros · ${fmt(scoped.summary.missingHourRows)} registros sin hora. Cada franja abarca una hora; 00:00 incluye las ventas de 00:00 a 00:59.`;
+ $('historyYears').querySelectorAll('[data-history-year]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.historyYear===year)));
+}
+function renderRoadmap(){
+ const items=[['Jefes de piso y pedidos','Revisar sugerencias por sucursal, ajustar cantidades y autorizar. Incorporar pedidos extraordinarios con una nueva revisión.','Inventario validado, horarios de corte y responsables.'],['Call center y clientes','Cartera de la empresa, registro de solicitudes anticipadas y seguimiento hasta preparación y entrega.','Definir atención, responsables y confirmación de disponibilidad.'],['CEDIS y embarques','Consolidar pedidos autorizados, confirmar surtido, preparar cargas y registrar salida y recepción.','Rutas, capacidad y tiempos reales de entrega.'],['Inventario, traspasos y conservación','Distinguir ubicación física y destino del producto. Registrar traspasos, merma y capacidad fría, incluido el posible resguardo de Calle 7 en Corralito.','Saldos confiables y evaluación de conservación y almacenamiento.']];
+ $('operationRoadmap').innerHTML=items.map(([title,description,needs])=>`<article class="panel"><div class="panel-header"><h2 class="panel-title">${e(title)}</h2><span class="badge muted">Previsto</span></div><div class="panel-body detail-list"><p>${e(description)}</p><div><strong>Antes de habilitarlo</strong><p>${e(needs)}</p></div></div></article>`).join('');
+}
+function requestConfirmation(message){return new Promise(resolve=>{const dialog=$('confirmDialog');$('confirmMessage').textContent=message;const done=value=>{dialog.close();$('confirmAccept').onclick=null;$('confirmCancel').onclick=null;dialog.oncancel=null;resolve(value);};$('confirmAccept').onclick=()=>done(true);$('confirmCancel').onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};dialog.showModal();});}
+async function selectFiles(fileList){
+ if(!fileList?.length)return;
+ if(!state){toast('Espera a que termine de recuperarse la información guardada y vuelve a seleccionar el archivo.',true);return;}
+ try{
+  location.hash='antecedentes';
+  toast('Leyendo los archivos en tu navegador…');const parsed=await readFiles(fileList);if(!parsed.rows.length)throw new Error('Los archivos no contienen renglones de datos.');
+  pendingImport=parsed;const mapping=inferMapping(parsed.headers);$('importMode').value=state.meta.demo?'replace':'append';
+  $('importSummary').textContent=`${parsed.sources.length} archivo(s) · ${fmt(parsed.rows.length)} renglones. Revisa las columnas antes de incorporar la información.`;
+  $('mappingGrid').innerHTML=Object.entries(fieldNames).map(([key,label])=>`<div class="form-field"><label for="map-${key}">${e(label)}${['date','branch'].includes(key)?' *':''}</label><select id="map-${key}" data-mapping="${key}"><option value="">No disponible</option>${parsed.headers.map(h=>`<option value="${e(h)}" ${mapping[key]===h?'selected':''}>${e(h)}</option>`).join('')}</select></div>`).join('');
+  $('quantityIsKg').checked=!!mapping.quantityIsKg;
+  $('importWarnings').hidden=!parsed.warnings.length;$('importWarnings').textContent=parsed.warnings.join(' ');
+  $('importResult').innerHTML='';$('importPreview').innerHTML=table(['Fecha','Sucursal','Código / producto','Cantidad / peso','Importe'],parsed.rows.slice(0,3).map(row=>[e(row[mapping.date]),e(row[mapping.branch]),e(row[mapping.product]||row[mapping.code]),e(row[mapping.kg]??row[mapping.quantity]),e(row[mapping.amount])]));
+  $('importDialog').showModal();
+ }catch(error){toast(error.name==='NotReadableError'?'El navegador no pudo leer el archivo seleccionado. Vuelve a seleccionarlo y revisa que esté disponible en esta computadora.':error.message||'No se pudo leer el archivo.',true);}finally{$('salesFiles').value='';}
+}
+function importMapping(){const mapping={quantityIsKg:$('quantityIsKg').checked};document.querySelectorAll('[data-mapping]').forEach(el=>mapping[el.dataset.mapping]=el.value||null);return mapping;}
+function normalizePending(){
+ if(!pendingImport)throw new Error('Selecciona un archivo primero.');const mapping=importMapping();
+ if(!mapping.date||!mapping.branch)throw new Error('Selecciona las columnas de fecha y sucursal.');
+ if(!mapping.product&&!mapping.code)throw new Error('Selecciona el producto o su código.');
+ if(!mapping.kg&&!mapping.quantity&&!mapping.amount)throw new Error('Selecciona una columna de kilos, cantidad con su unidad, o importe.');
+ const known=new Set(state.sources.map(s=>s.signature));const append=$('importMode').value==='append'&&!state.meta.demo;
+ const kept=pendingImport.sources.filter(s=>!append||!known.has(s.signature));const signatures=new Set(kept.map(s=>s.signature));
+ const rows=pendingImport.rows.filter(r=>signatures.has(r.__sourceId));
+ const result=normalizeRows(rows,mapping,{sourceId:'import-'+Date.now(),quantityIsKg:mapping.quantityIsKg});
+ result.sources=kept;result.warnings=[...pendingImport.warnings];if(kept.length<pendingImport.sources.length)result.warnings.push(`${pendingImport.sources.length-kept.length} archivo(s) ya importados se omitieron.`);
+ return result;
+}
+function showImportResult(result){
+ const s=result.stats;
+ $('importResult').innerHTML=`<div class="notice ${s.accepted?'success':'warning'}"><div class="notice-copy"><strong>${fmt(s.accepted)} registros utilizables</strong><p>${fmt(s.rejected)} rechazados · ${fmt(s.excluded)} excluidos · ${fmt(s.duplicates)} duplicados identificados.</p>${result.warnings.length?`<p>${e(result.warnings.join(' '))}</p>`:''}</div></div>`+(result.issues.length?`<details ${!s.accepted?'open':''}><summary>Revisar observaciones</summary>${table(['Fila','Campo','Motivo'],result.issues.slice(0,30).map(i=>[e(i.row),e(fieldNames[i.field]||i.field),e(i.reason)]))}</details>`:'');
+ $('importPreview').innerHTML=table(['Fecha','Sucursal','Producto','Kilos','Importe','Presentación'],result.records.slice(0,5).map(r=>[e(shortDate(r.date)),e(branchName(r.branch)),e(r.product),e(fmt(r.kg)),e(money(r.amount)),e(r.unit)]));
+}
+async function commitImport(){
+ $('commitImport').disabled=true;
+ try{
+  const result=normalizePending();showImportResult(result);
+  if(!result.records.length)throw new Error(result.sources.length?'No hay registros utilizables. Revisa las columnas y observaciones.':'Los archivos ya están cargados. No se agregó una copia.');
+  const replace=$('importMode').value==='replace'||state.meta.demo;
+  if(replace&&!state.meta.demo&&!await requestConfirmation('Se reemplazarán las ventas cargadas en este navegador. Conserva tus archivos o descarga un respaldo antes de continuar.'))return;
+  const merged=mergeRecords(replace?[]:state.records,result.records);
+  if(merged.records.length>750000)throw new Error('Esta primera versión admite hasta 750,000 renglones en el conjunto activo. Selecciona un periodo menor; tu información anterior se conservó.');
+  const importedAt=new Date().toISOString(),sourceCounts=new Map();
+  merged.records.forEach(r=>sourceCounts.set(r.sourceId,(sourceCounts.get(r.sourceId)||0)+1));
+  const sourceRows=result.sources.map(s=>({...s,accepted:sourceCounts.get(s.signature)||0,importedAt})).filter(s=>s.accepted>0);
+  const warning=[...result.warnings];if(merged.duplicates)warning.push(`${merged.duplicates} registros con identidad repetida se omitieron.`);if(merged.conflicts)warning.push(`${merged.conflicts} registros en conflicto conservaron la versión existente; revisa la observación.`);
+  const incorporated=merged.records.length-(replace?0:state.records.length);
+  const candidate={version:1,records:merged.records,calendar:state.meta.demo?[]:state.calendar,sources:replace?sourceRows:[...state.sources,...sourceRows],meta:{demo:false,importedAt},lastImport:{stats:{...result.stats,accepted:incorporated,duplicates:result.stats.duplicates+(merged.duplicates||0)},issues:[...result.issues,...(merged.issues||[])].slice(0,500),warnings:warning}};
+  $('saveStatus').textContent='Guardando antecedentes…';
+  try{await saveState(candidate);}catch(error){$('saveStatus').textContent='No se guardó la carga; se conserva el histórico anterior';throw error;}
+  state=candidate;
+  $('planningStart').value='';restoreFilters({});updateDatasetChrome();$('importDialog').close();pendingImport=null;analysis=null;location.hash='antecedentes';refresh();$('saveStatus').textContent='Antecedentes guardados en este navegador';toast(`${fmt(incorporated)} registros incorporados y guardados en Antecedentes.`);
+ }catch(error){toast(error.message||'No se pudo incorporar la información.',true);}finally{$('commitImport').disabled=false;}
+}
+function downloadText(text,name,type='application/json'){const blob=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+function exportedRecords(){const records=currentView()==='antecedentes'?state.records:analysis.records;return records.map(r=>({fecha:r.date,hora:r.hour===null?'':String(r.hour).padStart(2,'0')+':00',sucursal:branchName(r.branch),codigo:r.code,producto:r.product,kilos:r.kg??'',cantidad:r.quantity??'',um:r.measureUnit??'',importe:r.amount??'',presentacion:r.unit,folio:r.ticket??''}));}
+
+['headerImport','noticeImport','dropzone'].forEach(id=>$(id).addEventListener('click',()=>$('salesFiles').click()));
+$('salesFiles').addEventListener('change',event=>selectFiles(event.target.files));
+$('historyFilters').addEventListener('submit',event=>event.preventDefault());
+['historyYear','historyBranch'].forEach(id=>$(id).addEventListener('change',renderHistoryPeriods));
+$('historyYears').addEventListener('click',event=>{const button=event.target.closest('[data-history-year]');if(button){$('historyYear').value=button.dataset.historyYear;renderHistoryPeriods();}});
+$('localPathForm').addEventListener('submit',async event=>{
+ event.preventDefault();const filePath=$('localFilePath').value.trim(),status=$('localPathResult');if(!filePath){status.textContent='Escribe la ruta del archivo.';return;}
+ $('loadLocalPath').disabled=true;status.textContent='Leyendo el archivo local…';
+ try{
+  const response=await fetch('/api/local-file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:filePath})});
+  if(!response.ok){let message='La lectura por ruta no está disponible aquí. Utiliza Seleccionar archivos o abre Iniciar Granjita.cmd.';try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+  const name=decodeURIComponent(response.headers.get('X-Granjita-Filename')||'ventas.csv');
+  const file=new File([await response.blob()],name,{type:response.headers.get('Content-Type')||'application/octet-stream'});
+  status.textContent='Archivo leído. Revisa las columnas antes de incorporarlo.';await selectFiles([file]);
+ }catch(error){status.textContent=error.message||'No se pudo leer el archivo.';toast(status.textContent,true);}finally{$('loadLocalPath').disabled=false;}
+});
+$('closeImport').addEventListener('click',()=>$('importDialog').close());
+$('previewImport').addEventListener('click',()=>{try{showImportResult(normalizePending());}catch(error){toast(error.message,true);}});
+$('commitImport').addEventListener('click',commitImport);
+$('globalFilters').addEventListener('submit',event=>event.preventDefault());
+['branchFilter','fromFilter','toFilter','productFilter','metricFilter','planningStart'].forEach(id=>$(id).addEventListener('change',()=>{productPage=0;refresh();persist();}));
+$('resetFilters').addEventListener('click',()=>{restoreFilters({});$('planningStart').value='';refresh();persist();});
+$('productSearch').addEventListener('input',()=>{productPage=0;renderProducts();});$('productSort').addEventListener('change',()=>{productPage=0;renderProducts();});
+$('productTable').addEventListener('click',event=>{const button=event.target.closest('[data-product-page]');if(button){productPage+=Number(button.dataset.productPage);renderProducts();}});
+$('exportProducts').addEventListener('click',()=>downloadCSV(productRows().map(p=>({codigo:p.code,producto:p.product,kilos:p.kg??'',importe:p.amount??'',presentaciones:p.units.join(' / '),renglones:p.rows})),'granjita_productos.csv'));
+$('exportRecords').addEventListener('click',()=>downloadCSV(exportedRecords(),'granjita_ventas_filtradas.csv'));
+$('downloadTemplate').addEventListener('click',()=>downloadCSV(csvTemplate(),'plantilla_ventas_granjita.csv'));
+$('printReport').addEventListener('click',()=>window.print());
+$('mobileMenu').addEventListener('click',()=>{$('mobileMenu').setAttribute('aria-expanded',String(document.body.classList.toggle('sidebar-open')));});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');}});
+document.addEventListener('click',event=>{if(document.body.classList.contains('sidebar-open')&&!event.target.closest('.sidebar')&&!event.target.closest('#mobileMenu')){document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');}});
+window.addEventListener('hashchange',()=>{refresh(false);window.scrollTo({top:0,behavior:'instant'});});
+$('calendarForm').addEventListener('submit',async event=>{
+ event.preventDefault();const start=$('eventStart').value,end=$('eventEnd').value;if(!parseDate(start)||!parseDate(end)){toast('Selecciona fechas válidas entre 1900 y 2199.',true);return;}if(start>end){toast('La fecha final debe ser igual o posterior a la inicial.',true);return;}
+ const title=$('eventTitle').value.trim();if(!title)return;
+ const candidate={...state,calendar:[...state.calendar,{id:crypto.randomUUID(),branch:$('eventBranch').value,start,end,type:$('eventType').value,title,note:$('eventNote').value.trim()}]};
+ try{await saveState({...candidate,filters:filters()});state=candidate;$('calendarForm').reset();refresh();$('saveStatus').textContent='Guardado en este navegador';toast('Fecha agregada al calendario.');}catch(error){toast(error.message,true);}
+});
+$('calendarList').addEventListener('click',async event=>{const button=event.target.closest('[data-remove-event]');if(!button)return;const candidate={...state,calendar:state.calendar.filter(c=>c.id!==button.dataset.removeEvent)};try{await saveState({...candidate,filters:filters()});state=candidate;refresh();$('saveStatus').textContent='Guardado en este navegador';toast('Fecha retirada del calendario.');}catch(error){toast(error.message,true);}});
+$('restoreDemo').addEventListener('click',async()=>{if(!state.meta.demo&&!await requestConfirmation('Volverás a la demostración y se retirarán las ventas y fechas cargadas de esta vista. Descarga antes un respaldo si quieres conservar este conjunto.'))return;const demo=generateDemo(),candidate={...demo,version:1,sources:[],lastImport:null};try{await saveState(candidate);state=candidate;$('planningStart').value='';restoreFilters({});updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Demostración guardada en este navegador';toast('Demostración lista para explorar.');}catch(error){toast(error.message,true);}});
+document.addEventListener('click',async event=>{
+ if(event.target.closest('#backupState')){downloadText(JSON.stringify({...state,version:1,filters:filters()},null,2),'granjita_respaldo.json');return;}
+ if(event.target.closest('#restoreState')){
+  const input=document.createElement('input');input.type='file';input.accept='.json';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{
+   if(file.size>256*1024*1024)throw new Error('El respaldo supera el límite de 256 MB.');const restored=validateBackup(JSON.parse(await file.text()));
+   if(!await requestConfirmation('Se restaurarán las ventas y el calendario del respaldo seleccionado, reemplazando el conjunto activo.'))return;
+   await saveState(restored);state=restored;restoreFilters(restored.filters);updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Respaldo guardado en este navegador';toast('Respaldo restaurado y guardado.');
+  }catch(error){toast(error.message||'No se pudo restaurar el respaldo.',true);}};input.click();
+ }
+});
+
+async function start(){
+ try{const saved=await loadState();if(saved?.version===1&&Array.isArray(saved.records)&&Array.isArray(saved.calendar)&&Array.isArray(saved.sources)){state=saved;restoreFilters(saved.filters);}else{const demo=generateDemo();state={...demo,version:1,sources:[],lastImport:null};restoreFilters({});}updateDatasetChrome();refresh();$('saveStatus').textContent=state.meta.demo?'Demostración sintética · sin datos reales':'Información recuperada de este navegador';document.documentElement.dataset.ready='true';}
+ catch(error){console.error(error);$('saveStatus').textContent='No se pudo recuperar la información guardada';$('datasetNotice').hidden=false;$('datasetNotice').className='notice warning';$('datasetNotice').innerHTML='<div class="notice-copy"><strong>No pudimos abrir la información guardada</strong><p>Conserva tus archivos y recarga la página. Si el problema continúa, usa otro navegador o contacta al responsable del sistema.</p></div>';toast(error.message||'No se pudo iniciar la herramienta.',true);}
+}
+start();

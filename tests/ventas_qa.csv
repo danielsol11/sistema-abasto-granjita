@@ -1,0 +1,8 @@
+fecha;hora;sucursal;codigo;producto;kilos;importe;presentacion;folio;cancelada;tipo_movimiento
+2026-01-02;08:35;001 Corralito;QA001;Producto de prueba A;125.5;7529.5;Caja;QA-V1;no;venta
+2026-01-02;09:35;001 Corralito;QA002;Producto de prueba B;10;800;Caja;QA-V1;no;venta
+2026-01-03;00:00;003 Granja Calle 7;QA001;Producto de prueba A;3;180;Mesa;QA-V2;no;venta
+2026-01-03;;002 Granja Calpulalpan;QA002;Producto de prueba B;;1000;Combo;QA-V3;no;venta
+2026-01-04;10:00;001 Corralito;QA001;Venta cancelada;900;90000;Caja;QA-V4;si;venta
+2026-01-04;10:00;001 Corralito;QA001;Movimiento interno;900;90000;Combo;QA-V5;no;traspaso
+2026-02-31;10:00;001 Corralito;QA001;Fecha inválida;900;90000;Caja;QA-V6;no;venta

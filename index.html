@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c1c1e">
+  <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
+  <title>Granjita · Planeación de sucursales</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a class="skip-link" href="#workspace">Ir al contenido</a>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+    <a class="brand" href="#resumen" aria-label="Granjita, inicio">
+      <span class="brand-mark" aria-hidden="true">g<span>·</span></span>
+      <span><span class="brand-name">granjita</span><span class="brand-subtitle">Planeación de sucursales</span></span>
+    </a>
+    <div class="nav-group-label">DIRECCIÓN Y ANÁLISIS</div>
+    <nav id="mainNavigation">
+      <a class="nav-item" href="#resumen" data-view="resumen"><span class="nav-icon" data-icon="overview"></span>Resumen general</a>
+      <a class="nav-item" href="#patrones" data-view="patrones"><span class="nav-icon" data-icon="trend"></span>Patrones de venta</a>
+      <a class="nav-item" href="#productos" data-view="productos"><span class="nav-icon" data-icon="box"></span>Productos</a>
+      <a class="nav-item" href="#horarios" data-view="horarios"><span class="nav-icon" data-icon="clock"></span>Días y horarios</a>
+      <a class="nav-item" href="#planeacion" data-view="planeacion"><span class="nav-icon" data-icon="calendar"></span>Planeación de piso</a>
+      <div class="nav-group-label">DATOS Y CONFIGURACIÓN</div>
+      <a class="nav-item" href="#calendario" data-view="calendario"><span class="nav-icon" data-icon="calendar"></span>Calendario operativo</a>
+      <a class="nav-item" href="#antecedentes" data-view="antecedentes"><span class="nav-icon" data-icon="database"></span>Antecedentes<span class="nav-count" id="sourceCount">Demo</span></a>
+      <div class="nav-group-label">SIGUIENTE ETAPA</div>
+      <a class="nav-item" href="#operacion" data-view="operacion"><span class="nav-icon" data-icon="route"></span>Operación y pedidos<span class="badge muted">Después</span></a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-stage">Primera etapa<span>Análisis histórico</span></div>
+      <p>Con el estilo de Sistema Danny.<br>Hecho para la operación de Granjita.</p>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="breadcrumb"><button type="button" class="btn ghost mobile-menu" id="mobileMenu" aria-label="Abrir navegación" aria-expanded="false"><span data-icon="menu"></span></button><span>Granjita</span><span class="breadcrumb-separator">/</span><span id="breadcrumbCurrent">Resumen general</span></div>
+      <div class="top-actions"><span class="badge amber" id="datasetBadge">Demostración</span><button class="btn secondary small" type="button" id="printReport"><span data-icon="download"></span>Reporte</button><button class="btn primary small" type="button" id="headerImport"><span data-icon="upload"></span>Cargar ventas</button></div>
+    </header>
+    <main class="workspace" id="workspace" tabindex="-1">
+      <div class="page-heading"><div><span class="eyebrow" id="pageEyebrow">EL PANORAMA DE TU OPERACIÓN</span><h1 id="pageTitle">Cada sucursal, mejor preparada.</h1><p class="page-description" id="pageDescription">Encuentra el ritmo de tus ventas y prepara las próximas decisiones.</p></div><div class="heading-actions" id="headingActions"><span class="data-period" id="dataPeriod"></span></div></div>
+      <div class="notice demo" id="datasetNotice"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Estás explorando una demostración</strong><p>Las cifras son sintéticas. Carga tus bases de 2025 y 2026 para trabajar con las ventas de Granjita.</p></div><div class="notice-actions"><button type="button" class="btn secondary small" id="noticeImport">Usar mis datos</button></div></div>
+      <form class="filters" id="globalFilters" aria-label="Filtros del análisis">
+        <div class="filter-field"><label for="branchFilter">Sucursal</label><select id="branchFilter"><option value="all">Todas las sucursales</option><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
+        <div class="filter-field"><label for="fromFilter">Desde</label><input id="fromFilter" type="date"></div>
+        <div class="filter-field"><label for="toFilter">Hasta</label><input id="toFilter" type="date"></div>
+        <div class="filter-field filter-product"><label for="productFilter">Producto</label><select id="productFilter"><option value="all">Todos los productos</option></select></div>
+        <div class="filter-field"><label for="metricFilter">Ver en</label><select id="metricFilter"><option value="kg">Kilos</option><option value="amount">Importe · MXN</option></select></div>
+        <button type="button" class="btn ghost small filter-reset" id="resetFilters" aria-label="Restablecer filtros"><span data-icon="reset"></span></button>
+      </form>
+      <div id="filterError" class="notice warning" role="alert" hidden></div>
+      <section class="view" id="view-resumen" aria-label="Resumen general">
+        <div class="metric-grid" id="summaryMetrics"></div>
+        <div class="grid-2">
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">El ritmo de las ventas</h2><p class="panel-description">Evolución mensual en el periodo seleccionado</p></div><span class="badge blue" id="trendUnit">kg</span></div><div class="panel-body chart" id="summaryTrend"></div><div class="panel-footer">Los meses sin registros se muestran como datos no disponibles.</div></article>
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Cada sucursal tiene su ritmo</h2><p class="panel-description">Participación en las ventas registradas</p></div></div><div class="panel-body chart" id="branchChart"></div><div class="panel-footer" id="branchChartNote"></div></article>
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Días que merecen atención</h2><p class="panel-description">Promedio por día-sucursal con registros</p></div></div><div class="panel-body chart" id="summaryWeekdays"></div><div class="panel-footer">Los cierres declarados se excluyen de este patrón. Un día sin registros no se interpreta como venta cero.</div></article>
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lo que mueve la venta</h2><p class="panel-description">Productos con mayor volumen o importe registrado</p></div><a class="btn ghost small" href="#productos">Ver productos</a></div><div class="panel-body" id="topProducts"></div></article>
+        </div>
+        <article class="panel coverage-panel"><div class="panel-header"><div><h2 class="panel-title">Antes de comparar, revisa la cobertura</h2><p class="panel-description">El histórico disponible por sucursal</p></div><a class="btn ghost small" href="#datos">Revisar bases</a></div><div class="panel-body coverage-grid" id="summaryCoverage"></div></article>
+      </section>
+      <section class="view" id="view-patrones" aria-label="Patrones de venta" hidden>
+        <div class="metric-grid" id="patternMetrics"></div>
+        <div class="grid-2"><article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">El año, mes a mes</h2><p class="panel-description">Compara el mismo mes entre años con registros</p></div></div><div class="panel-body chart chart-tall" id="yearChart"></div><div class="panel-footer">Una comparación mensual puede cambiar por cierres, días operados y cobertura. Revisa el calendario antes de interpretarla.</div></article><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comportamiento semanal</h2><p class="panel-description">Promedios de los días que sí tienen registros</p></div></div><div class="panel-body chart" id="patternWeekdays"></div></article><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Fechas con mayor movimiento</h2><p class="panel-description">Picos observados; pueden incluir pedidos extraordinarios</p></div></div><div class="panel-body" id="peakDates"></div><div class="panel-footer">Un pico aislado no demuestra que la venta se repetirá en esa fecha.</div></article></div>
+      </section>
+      <section class="view" id="view-productos" aria-label="Productos" hidden>
+        <div class="grid-2"><article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Productos del periodo</h2><p class="panel-description">El peso real y el importe se conservan por separado de la presentación.</p></div><button type="button" class="btn secondary small" id="exportProducts"><span data-icon="download"></span>Descargar tabla</button></div><div class="toolbar"><input type="search" id="productSearch" placeholder="Buscar por producto o código…" aria-label="Buscar producto"><select id="productSort" aria-label="Ordenar productos"><option value="metric">Mayor venta seleccionada</option><option value="name">Nombre de producto</option><option value="rows">Más renglones de venta</option></select></div><div class="table-wrap" id="productTable"></div></article><article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Participación de productos</h2><p class="panel-description">Los 12 primeros en la medida seleccionada</p></div></div><div class="panel-body chart chart-tall" id="productChart"></div></article></div>
+      </section>
+      <section class="view" id="view-horarios" aria-label="Días y horarios" hidden>
+        <div class="metric-grid" id="hourMetrics"></div><article class="panel"><div class="panel-header"><div><h2 class="panel-title">¿A qué hora se concentra la venta?</h2><p class="panel-description">Promedio por día-sucursal con hora registrada, excluyendo cierres declarados</p></div></div><div class="panel-body" id="hourHeatmap"></div><div class="panel-footer">Las celdas vacías indican ausencia de registros. No representan una hora abierta con venta cero.</div></article><div class="grid-2"><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Venta a lo largo del día</h2><p class="panel-description">Distribución de la venta registrada por hora</p></div></div><div class="panel-body chart" id="hourChart"></div></article><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Una mejor conversación sobre horarios</h2></div></div><div class="panel-body detail-list"><div><strong>Ventas y operaciones</strong><p>Un pedido de mayoreo puede mover muchos kilos en una sola operación. Los folios permiten distinguirlo.</p></div><div><strong>La actividad también ocurre en bodega</strong><p>Recepción, preparación, acomodo, limpieza y cierre deben acompañar cualquier evaluación de turnos.</p></div><div><strong>Decisiones revisadas por operación</strong><p>Estas vistas aportan evidencia para evaluar horarios; los cambios necesitan revisar cobertura y carga de trabajo.</p></div></div></article></div>
+      </section>
+      <section class="view" id="view-planeacion" aria-label="Planeación de piso" hidden>
+        <div class="notice"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Una referencia para preparar la siguiente semana</strong><p>Usa la mediana de hasta ocho días comparables recientes por sucursal. Requiere al menos tres observaciones por medida.</p></div></div><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Referencia histórica de los próximos días</h2><p class="panel-description">Por defecto, desde el día siguiente a la última venta de la selección. Puedes ajustar la fecha.</p></div><div class="filter-field"><label for="planningStart">Comenzar el</label><input type="date" id="planningStart"></div></div><div class="table-wrap" id="planningTable"></div><div class="panel-footer">Son referencias de ventas, no cantidades a pedir. Para calcular pedidos todavía faltan inventarios utilizables, compromisos, capacidad y calendario de entrega.</div></article>
+      </section>
+      <section class="view" id="view-calendario" aria-label="Calendario operativo" hidden>
+        <div class="grid-2"><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Cierres y fechas importantes</h2><p class="panel-description">Registra fechas conocidas para dar contexto a las comparaciones.</p></div></div><div class="panel-body"><form id="calendarForm" class="field-grid"><div class="form-field"><label for="eventTitle">Descripción</label><input id="eventTitle" required maxlength="100" placeholder="Ej. Cierre por mantenimiento"></div><div class="form-field"><label for="eventBranch">Sucursal</label><select id="eventBranch"><option value="003">Calle 7</option><option value="001">Corralito</option><option value="002">Calpulalpan</option><option value="all">Todas</option></select></div><div class="form-field"><label for="eventType">Tipo</label><select id="eventType"><option value="cierre">Cierre operativo</option><option value="evento">Fecha importante</option></select></div><div class="form-field"><label for="eventStart">Desde</label><input id="eventStart" type="date" required></div><div class="form-field"><label for="eventEnd">Hasta</label><input id="eventEnd" type="date" required></div><div class="form-field"><label for="eventNote">Nota opcional</label><input id="eventNote" maxlength="200" placeholder="Motivo o contexto de la fecha"></div><button class="btn primary" type="submit"><span data-icon="plus"></span>Agregar al calendario</button><p class="form-help">Los cierres se excluyen de los patrones y referencias. Los eventos aportan contexto, sin ajustar automáticamente las ventas.</p></form></div></article><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Fechas registradas</h2><p class="panel-description">Al cargar ventas reales, valida las fechas exactas del cierre de Calle 7.</p></div></div><div class="panel-body calendar-list" id="calendarList"></div></article></div>
+      </section>
+      <section class="view" id="view-antecedentes" aria-label="Antecedentes" hidden>
+        <div class="history-intro"><div><span class="badge blue">Carga y cobertura</span><p>La memoria de ventas de Corralito, Calle 7 y Calpulalpan. Incorpora 2025, 2026 y los periodos que sigan.</p></div><a class="btn secondary small" href="#patrones">Ver análisis de ventas</a></div>
+        <div class="metric-grid history-metrics" id="historyMetrics" aria-label="Contenido de los antecedentes"></div>
+        <div class="grid-2">
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Incorporar antecedentes</h2><p class="panel-description">Excel XLSX, XLS, CSV o TSV · hasta 64 MB por archivo</p></div></div><div class="panel-body">
+            <button type="button" class="import-dropzone" id="dropzone"><span data-icon="upload"></span><strong>Seleccionar archivos de ventas</strong><span>Agrega uno o varios archivos. Revisa las columnas antes de guardarlos.</span></button>
+            <div class="toolbar"><button type="button" class="btn secondary small" id="downloadTemplate"><span data-icon="download"></span>Plantilla CSV</button><button type="button" class="btn ghost small" id="restoreDemo">Explorar demostración</button></div>
+            <details class="history-path"><summary>Cargar desde una ruta local</summary><form id="localPathForm"><label for="localFilePath">Ruta del archivo Excel o CSV</label><div class="history-path-input"><input type="text" id="localFilePath" placeholder="C:\\carpeta\\ventas_2025.csv" autocomplete="off" maxlength="2048"><button type="submit" class="btn secondary small" id="loadLocalPath">Leer archivo</button></div><p class="form-help" id="localPathHelp">La lectura por ruta requiere abrir la aplicación mediante Iniciar Granjita.cmd. Desde el enlace web utiliza Seleccionar archivos.</p><p id="localPathResult" class="form-help" role="status"></p></form></details>
+            <p class="form-help">Se guardan los registros de venta preparados para el análisis en este navegador. Conserva también tus archivos originales. El respaldo permite trasladar el histórico a otro equipo.</p>
+          </div></article>
+          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Guardado y respaldo</h2><p class="panel-description">Estado del histórico completo</p></div></div><div class="panel-body" id="dataStatus"></div></article>
+          <article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Periodos registrados</h2><p class="panel-description">Cobertura de los archivos conservados, independiente de los filtros del análisis.</p></div></div><div class="panel-body"><div class="history-years" id="historyYears"></div><form class="history-filters" id="historyFilters"><div class="form-field"><label for="historyYear">Año</label><select id="historyYear"><option value="all">Todos los años</option></select></div><div class="form-field"><label for="historyBranch">Sucursal</label><select id="historyBranch"><option value="all">Todas las sucursales</option><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div></form><div class="table-wrap" id="historyMonths"></div><h3 class="history-subtitle">Horas con registros</h3><div class="history-hours" id="historyHours" aria-label="Horas registradas"></div><p class="form-help" id="historyHoursNote"></p></div><div class="panel-footer">Un mes con registros puede estar incompleto. Los días sin información no se consideran automáticamente días con venta cero ni cierres de sucursal.</div></article>
+          <article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Cobertura por sucursal</h2><p class="panel-description">Primera y última venta, días y horas presentes en el histórico completo.</p></div></div><div class="table-wrap" id="historyBranches"></div></article>
+          <article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Archivos incorporados</h2><p class="panel-description">Se conservan las cargas anteriores al agregar nuevos archivos. Una copia idéntica se omite.</p></div><button type="button" class="btn ghost small" id="exportRecords"><span data-icon="download"></span>Exportar antecedentes</button></div><div class="table-wrap" id="sourcesTable"></div></article>
+          <article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Revisión de la información</h2><p class="panel-description">Datos ausentes y observaciones de la última importación.</p></div></div><div class="panel-body" id="qualityList"></div></article>
+          <article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Nuevas ventas cada día</h2><p class="panel-description">Alimentación automática prevista</p></div><span class="badge muted">Pendiente de conexión</span></div><div class="panel-body detail-list"><p>Cuando se defina la conexión con el sistema de ventas, incorporaremos las operaciones nuevas al mismo histórico, con registro de cada actualización y revisión de duplicados.</p><p>Por ahora puedes agregar los archivos diarios con <strong>Agregar al histórico existente</strong>. La sincronización automática todavía no está activa.</p></div></article>
+        </div>
+      </section>
+      <section class="view" id="view-operacion" aria-label="Operación y pedidos, siguiente etapa" hidden>
+        <div class="notice warning"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Alcance previsto para la siguiente etapa</strong><p>Esta versión trabaja con históricos. La operación requiere acordar responsables, entregas e inventarios validados con NetSuite.</p></div></div><div class="grid-2" id="operationRoadmap"></div>
+      </section>
+      <footer class="workspace-footer"><span>Granjita · Planeación de sucursales</span><span id="saveStatus" role="status">Preparando información…</span></footer>
+    </main>
+  </div>
+</div>
+<input type="file" id="salesFiles" accept=".csv,.xlsx,.xls,.tsv" multiple hidden>
+<dialog class="dialog import-dialog" id="importDialog" aria-labelledby="importTitle"><div class="dialog-header"><div><span class="eyebrow">ANTECEDENTES</span><h2 id="importTitle">Relaciona las columnas de tu archivo</h2></div><button type="button" class="btn ghost small" id="closeImport" aria-label="Cerrar importación">✕</button></div><div class="dialog-body"><p id="importSummary"></p><div class="notice" id="importWarnings" hidden></div><div class="field-grid"><div class="form-field"><label for="importMode">Incorporar como</label><select id="importMode"><option value="replace">Reemplazar el conjunto activo</option><option value="append">Agregar al histórico existente</option></select></div></div><div class="mapping-grid" id="mappingGrid"></div><label class="toggle"><input type="checkbox" id="quantityIsKg">La columna de cantidad seleccionada representa peso real en kilos</label><p class="form-help">Si la unidad de medida es kilogramo, la cantidad se reconoce como peso real. Las cajas, combos y mesas conservan su presentación y requieren su peso registrado.</p><div id="importPreview" class="table-wrap"></div><div id="importResult" aria-live="polite"></div></div><div class="dialog-footer"><button type="button" class="btn secondary" id="previewImport">Revisar registros</button><button type="button" class="btn primary" id="commitImport">Cargar información</button></div></dialog>
+<dialog class="dialog" id="confirmDialog" aria-labelledby="confirmTitle"><div class="dialog-header"><h2 id="confirmTitle">Confirmar cambio</h2></div><div class="dialog-body"><p id="confirmMessage"></p></div><div class="dialog-footer"><button type="button" class="btn secondary" id="confirmCancel">Cancelar</button><button type="button" class="btn primary" id="confirmAccept">Continuar</button></div></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
+<script src="./vendor/xlsx.full.min.js"></script>
+<script type="module" src="./src/app.mjs"></script>
+</body>
+</html>
