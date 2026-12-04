@@ -2,7 +2,9 @@
 
 Primera versión de análisis histórico para Corralito, Calle 7 y Calpulalpan. Sigue la identidad visual de Sistema Danny y conserva la separación entre análisis de ventas y operación con inventarios.
 
-**Para empezar:** abre `entrega/Granjita_Planeacion.html` con doble clic en Chrome o Edge. La aplicación está contenida en ese archivo y no necesita servidor, Node.js ni conexión a internet para utilizarla.
+**Para empezar:** abre [Antecedentes en la aplicación publicada](https://danielsol11.github.io/sistema-abasto-granjita/#antecedentes). El [repositorio independiente](https://github.com/danielsol11/sistema-abasto-granjita) contiene el código completo, las pruebas y las instrucciones.
+
+También puedes generar una copia autónoma con `npm run build:offline` y abrir `entrega/Granjita_Planeacion.html` con doble clic en Chrome o Edge. Una vez generado, ese HTML no necesita servidor, Node.js ni conexión a internet para utilizarse. La carpeta de entrega se genera localmente y no se incluye en el repositorio.
 
 ## Qué puedes utilizar
 
@@ -18,7 +20,7 @@ La demostración inicial es sintética. No representa ventas, merma, inventarios
 
 ## Abrir en esta computadora
 
-La opción principal es abrir **entrega/Granjita_Planeacion.html** con doble clic y elegir **Chrome o Edge**. Ese archivo incluye los estilos, las gráficas y el lector de Excel, por lo que puede usarse sin servidor ni instalación de paquetes.
+Para trabajar sin conexión, genera primero el archivo con `npm run build:offline` (requiere Node.js 22 o posterior). Después abre **entrega/Granjita_Planeacion.html** con doble clic y elige **Chrome o Edge**. Ese archivo incluye los estilos, las gráficas y el lector de Excel, por lo que puede usarse sin servidor ni instalación de paquetes. La copia ya generada en la computadora de desarrollo puede abrirse directamente.
 
 Como alternativa, ejecuta **Iniciar Granjita.cmd** y abre `http://127.0.0.1:4173` en el navegador. En este modo debes conservar abierta la ventana del servidor. La alternativa requiere Node.js 22 o posterior, incluido en el entorno de Codex.
 
@@ -92,9 +94,9 @@ Descarga periódicamente un **respaldo completo** desde **Antecedentes**. Ese JS
 
 ## Enlace web y actualizaciones futuras
 
-El repositorio y el enlace de GitHub Pages de este nuevo mini sistema todavía están pendientes. No se incluye una URL publicada que no haya sido creada y verificada.
+El código está en [danielsol11/sistema-abasto-granjita](https://github.com/danielsol11/sistema-abasto-granjita). La aplicación se publica mediante GitHub Pages desde la raíz de la rama `main`; al enviar cambios a esa rama, GitHub vuelve a generar el sitio. La primera publicación se verificó el 4 de diciembre de 2026.
 
-Una eventual publicación en GitHub Pages serviría la aplicación estática; la incorporación de ventas se haría con el selector de archivos y el histórico seguiría siendo propio de cada navegador. Las cargas actuales son manuales. La conexión diaria automática y el almacenamiento compartido siguen pendientes de definir e implementar con las fuentes y permisos correspondientes.
+El [enlace de Antecedentes](https://danielsol11.github.io/sistema-abasto-granjita/#antecedentes) sirve la aplicación estática con una demostración sintética. Los archivos reales, los respaldos y la configuración local se mantienen fuera del repositorio. En el enlace, las ventas se incorporan con el selector de archivos y el histórico sigue siendo propio de cada navegador. Las cargas actuales son manuales. La conexión diaria automática y el almacenamiento compartido siguen pendientes de definir e implementar con las fuentes y permisos correspondientes.
 
 ## Etapa posterior
 
