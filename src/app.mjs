@@ -4,6 +4,8 @@ import {loadState,saveState} from './storage.mjs';
 import {validateBackup} from './backup.mjs';
 import {renderBars,renderLines,renderHeatmap} from './charts.mjs';
 import {summarizeHistory} from './history.mjs';
+import {bindNavigation} from './navigation.mjs';
+import {createArchiveClient} from './archive-client.mjs';
 
 const $=id=>document.getElementById(id);
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -35,6 +37,9 @@ document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=`<svg viewBox
 
 let state=null,analysis=null,pendingImport=null,toastTimer=null,saveSequence=0,productPage=0;
 let historyCache=null,historyRecords=null,historySources=null;
+const navigation=bindNavigation();
+const archiveClient=createArchiveClient();
+let activeJob=null,archiveQueryKey='',archiveQuerySequence=0,archiveCoverageSequence=0,archiveQueryError='',archiveQueryPending=false,archiveQueryController=null;
 const selectedMetric=()=>$('metricFilter').value||'kg';
 const metricValue=row=>row?.[selectedMetric()];
 const metricFormat=value=>selectedMetric()==='amount'?money(value):`${fmt(value)} kg`;
@@ -48,9 +53,10 @@ async function persist(){if(!state)return;const sequence=++saveSequence;$('saveS
 function metricCard(label,value,note,accent=''){return `<article class="metric-card${accent?' '+accent:''}"><span class="metric-label">${e(label)}</span><strong class="metric-value">${e(value)}</strong><span class="metric-note">${e(note)}</span></article>`;}
 function table(headers,rows,empty='No hay registros con estos filtros.'){return `<table class="data-table"><thead><tr>${headers.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="table-empty">${e(empty)}</td></tr>`}</tbody></table>`;}
 function empty(target,text='No hay registros con estos filtros.'){target.innerHTML=`<div class="empty-state"><strong>Sin información para esta vista</strong><p>${e(text)}</p></div>`;}
-function resetDateRange(){const dates=state.records.map(r=>r.date).sort();$('fromFilter').value=dates[0]||'';$('toFilter').value=dates.at(-1)||'';}
+function resetDateRange(){if(state.archive){const end=state.archive.history.summary.last;const start=end?new Date(Date.parse(end+'T12:00:00Z')-6*86400000).toISOString().slice(0,10):'';$('fromFilter').value=start;$('toFilter').value=end||'';return;}const dates=state.records.map(r=>r.date).sort();$('fromFilter').value=dates[0]||'';$('toFilter').value=dates.at(-1)||'';}
 function setProductOptions(value='all'){
- const items=[...new Map(state.records.map(r=>[r.code,r.product])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'es'));
+ const catalog=state.archive?state.archive.sources.flatMap(source=>source.coverage?.products||[]):state.records;
+ const items=[...new Map(catalog.map(r=>[r.code,r.product])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'es'));
  $('productFilter').innerHTML='<option value="all">Todos los productos</option>'+items.map(([code,name])=>`<option value="${e(code)}">${e(name)} · ${e(code)}</option>`).join('');
  $('productFilter').value=items.some(([code])=>code===value)?value:'all';
 }
@@ -59,24 +65,43 @@ function updateDatasetChrome(){
  const demo=!!state.meta?.demo;$('datasetBadge').textContent=demo?'Demostración':'Ventas cargadas';$('datasetBadge').className='badge '+(demo?'amber':'green');
  $('sourceCount').textContent=demo?'Demo':String(state.sources.length);
  $('datasetNotice').hidden=!demo;
- const dates=state.records.map(r=>r.date).sort();$('dataPeriod').textContent=dates.length?`${dateText(dates[0])} – ${dateText(dates.at(-1))}`:'Carga un histórico para empezar';
+ const h=getHistory().summary;$('dataPeriod').textContent=h.first?`${dateText(h.first)} – ${dateText(h.last)}`:'Carga un histórico para empezar';
 }
 function refresh(recompute=true){
  if(!state)return;
  const f=filters(),view=currentView(),independent=['antecedentes','calendario','operacion'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
  $('filterError').hidden=independent||!invalid;
  if(invalid&&!independent){$('filterError').textContent='La fecha inicial debe ser igual o anterior a la fecha final.';return;}
- if(independent){if(recompute)analysis=null;}else if(recompute||!analysis)analysis=analyze(state.records,state.calendar,f);
- const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
- $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  const d=descriptors[view];$('pageEyebrow').textContent=d[0];$('pageTitle').textContent=d[1];$('pageDescription').textContent=d[2];
  const navigationLabel=document.querySelector(`[data-view="${view}"]`);$('breadcrumbCurrent').textContent=navigationLabel?Array.from(navigationLabel.childNodes).filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim():d[1];
  document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==`view-${view}`);
  document.querySelectorAll('[data-view]').forEach(el=>{if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
  $('globalFilters').hidden=['antecedentes','calendario','operacion'].includes(view);
+ $('archiveQueryNotice').hidden=independent||!state.archive;
+ navigation.closeMobile({restoreFocus:false});
+ if(state.archive&&!independent){
+  const key=JSON.stringify([state.archive.id,f,state.calendar]);
+  if(key!==archiveQueryKey||(recompute&&!archiveQueryPending)||(!analysis&&!archiveQueryPending&&!archiveQueryError))scheduleArchiveQuery(f,key);
+  if(archiveQueryPending||archiveQueryError||!analysis){
+   document.querySelectorAll('.view').forEach(el=>el.hidden=true);
+   $('archiveQueryText').textContent=archiveQueryError||'Consultando el periodo seleccionado sin cargar todo el histórico en memoria…';return;
+  }
+  const hourNote=view==='horarios'?' La hora proviene del registro de venta. Confirma cómo la captura el sistema antes de usarla para ajustar turnos.':'';
+  $('archiveQueryText').textContent=`${fmt(analysis.summary.rows)} registros en la consulta. El histórico completo contiene ${fmt(getHistory().summary.rows)}. Puedes cambiar el periodo. Cada consulta admite hasta 200,000 registros.${hourNote}`;
+ }else if(independent){if(recompute)analysis=null;}else if(recompute||!analysis)analysis=analyze(state.records,state.calendar,f);
+ const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
+ $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
  if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='horarios')renderHours();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else renderRoadmap();
- document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');
+}
+function scheduleArchiveQuery(f,key){
+ archiveQueryController?.abort();archiveQueryController=new AbortController();
+ const sequence=++archiveQuerySequence,datasetId=state.archive.id;
+ archiveQueryKey=key;archiveQueryError='';archiveQueryPending=true;analysis=null;
+ archiveClient.request('query',{filters:f,calendar:state.calendar,limit:200000},{signal:archiveQueryController.signal}).then(result=>{
+  if(sequence!==archiveQuerySequence||state.archive?.id!==datasetId)return;
+  analysis=result;archiveQueryPending=false;refresh(false);
+ }).catch(error=>{if(sequence!==archiveQuerySequence)return;archiveQueryPending=false;archiveQueryError=error.message||'No se pudo consultar el histórico. Reduce el periodo e intenta de nuevo.';refresh(false);});
 }
 function renderSummary(){
  const s=analysis.summary;
@@ -125,6 +150,7 @@ function renderCalendar(){
 }
 function renderData(){
  const history=getHistory(),s=history.summary,rows=s.rows;
+ $('exportRecords').lastChild.textContent=state.archive?'Descargar histórico JSONL':'Exportar antecedentes';
  $('dataPeriod').textContent=s.first?`${dateText(s.first)} – ${dateText(s.last)}`:'Sin antecedentes cargados';
  $('historyMetrics').innerHTML=metricCard('Registros de venta',fmt(rows),`${fmt(s.productsCount)} productos · ${fmt(s.branchesCount)} sucursales`)+metricCard('Años registrados',fmt(s.yearsCount),history.years.map(y=>y.year).join(' · ')||'Sin años registrados')+metricCard('Meses con registros',fmt(s.monthsCount),'Periodos distintos de año y mes')+metricCard('Días con registros',fmt(s.daysCount),`${fmt(s.hoursCount)} franjas horarias presentes`);
  $('dataStatus').innerHTML=[['Conjunto activo',state.meta.demo?'Demostración sintética':'Antecedentes cargados'],['Primera venta registrada',s.first?shortDate(s.first):'—'],['Última venta registrada',s.last?shortDate(s.last):'—'],['Archivos incorporados',state.meta.demo?'Demostración':fmt(state.sources.length)],['Con peso real',`${fmt(rows-s.missingKgRows)} · ${percent(rows-s.missingKgRows,rows)}`],['Última incorporación',state.meta.importedAt?new Date(state.meta.importedAt).toLocaleString('es-MX'):'Demostración']].map(([label,value])=>`<div class="stat-row"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join('')+'<div class="history-backups"><button type="button" class="btn secondary small" id="backupState">Descargar respaldo</button><button type="button" class="btn ghost small" id="restoreState">Restaurar respaldo</button></div><p class="form-help">El enlace y el código no contienen tus bases. Cada navegador conserva su propia información; utiliza el respaldo para trasladarla.</p>';
@@ -142,16 +168,19 @@ function renderData(){
  const stats=state.lastImport?.stats;
  $('qualityList').innerHTML=(stats?`<div class="notice"><div class="notice-copy"><strong>Última importación</strong><p>${fmt(stats.accepted)} incorporados · ${fmt(stats.rejected)} rechazados · ${fmt(stats.excluded)} cancelados o movimientos excluidos · ${fmt(stats.duplicates)} duplicados identificados.</p></div></div>`:'')+(warnings.length?`<ul class="status-list">${warnings.map(w=>`<li>${e(w)}</li>`).join('')}</ul>`:'<p>Todos los registros conservados tienen fecha, hora, kilos e importe válidos.</p>')+(state.lastImport?.issues?.length?`<details><summary>Ver observaciones de los registros (${fmt(state.lastImport.issues.length)})</summary>${table(['Fila','Campo','Observación'],state.lastImport.issues.slice(0,100).map(i=>[e(i.row),e(fieldNames[i.field]||i.field),e(i.reason)]))}</details>`:'');
  const localMode=location.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
- $('loadLocalPath').disabled=!localMode;$('localFilePath').disabled=!localMode;
+ $('loadLocalPath').disabled=!localMode||!!activeJob;$('localFilePath').disabled=!localMode;
  $('localPathHelp').textContent=localMode?'Escribe una ruta dentro de la carpeta Empresa_Codex, absoluta o relativa a esa carpeta. Solo se lee el archivo que indiques; no se modifica.':'La lectura por ruta requiere abrir Iniciar Granjita.cmd y entrar a http://127.0.0.1:4173. Desde este enlace utiliza Seleccionar archivos.';
 }
 function getHistory(){
+ if(state.archive)return state.archive.history;
  if(historyRecords!==state.records||historySources!==state.sources){historyCache=summarizeHistory(state.records,state.sources);historyRecords=state.records;historySources=state.sources;}
  return historyCache;
 }
-function renderHistoryPeriods(){
+async function renderHistoryPeriods(){
  const year=$('historyYear').value,branch=$('historyBranch').value;
- const scoped=year==='all'&&branch==='all'?getHistory():summarizeHistory(state.records.filter(r=>(year==='all'||r.date.startsWith(year+'-'))&&(branch==='all'||r.branch===branch)));
+ const sequence=++archiveCoverageSequence;let scoped;
+ try{scoped=state.archive?(year==='all'&&branch==='all'?getHistory():await archiveClient.request('coverage',{year,branch})):(year==='all'&&branch==='all'?getHistory():summarizeHistory(state.records.filter(r=>(year==='all'||r.date.startsWith(year+'-'))&&(branch==='all'||r.branch===branch))));}catch(error){toast(error.message,true);return;}
+ if(sequence!==archiveCoverageSequence)return;
  $('historyMonths').innerHTML=table(['Año / mes','Registros','Días con información','Primer día','Último día','Horas presentes'],scoped.months.map(m=>[`${e(MONTHS[m.month-1])} ${m.year}`,e(fmt(m.rows)),e(fmt(m.days)),e(shortDate(m.first)),e(shortDate(m.last)),e(m.hours.length+' de 24')]),'No hay registros para este año y sucursal.');
  const present=new Map(scoped.hours.map(h=>[h.hour,h]));
  $('historyHours').innerHTML=Array.from({length:24},(_,hour)=>{const item=present.get(hour);return `<span class="history-hour${item?' present':''}" title="${item?fmt(item.rows)+' registros en '+fmt(item.days)+' días':'Sin registros'}"><strong>${String(hour).padStart(2,'0')}:00</strong><small>${item?fmt(item.rows):'Sin registros'}</small></span>`;}).join('');
@@ -163,27 +192,70 @@ function renderRoadmap(){
  $('operationRoadmap').innerHTML=items.map(([title,description,needs])=>`<article class="panel"><div class="panel-header"><h2 class="panel-title">${e(title)}</h2><span class="badge muted">Previsto</span></div><div class="panel-body detail-list"><p>${e(description)}</p><div><strong>Antes de habilitarlo</strong><p>${e(needs)}</p></div></div></article>`).join('');
 }
 function requestConfirmation(message){return new Promise(resolve=>{const dialog=$('confirmDialog');$('confirmMessage').textContent=message;const done=value=>{dialog.close();$('confirmAccept').onclick=null;$('confirmCancel').onclick=null;dialog.oncancel=null;resolve(value);};$('confirmAccept').onclick=()=>done(true);$('confirmCancel').onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};dialog.showModal();});}
+function archiveProgress(progress={}){
+ const phases={inspect:'Revisando el formato',hash:'Identificando el archivo',import:'Guardando por bloques',read:'Leyendo por bloques',export:'Preparando el respaldo',restore:'Restaurando por bloques',rollback:'Cancelando y retirando la carga incompleta',commit:'Guardando el histórico activo'};
+ if(progress.phase==='commit')$('cancelArchiveJob').disabled=true;
+ $('archiveProgressTitle').textContent=phases[progress.phase]||'Procesando antecedentes en esta computadora';
+ const file=progress.name?`${progress.fileIndex||1}/${progress.fileCount||1} · ${progress.name}`:'';
+ $('archiveProgressText').textContent=[file,finite(progress.rows)?`${fmt(progress.rows)} renglones procesados`:null].filter(Boolean).join(' · ');
+ if(finite(progress.loaded)&&finite(progress.total)&&progress.total>0)$('archiveProgress').value=Math.min(100,progress.loaded/progress.total*100);else $('archiveProgress').removeAttribute('value');
+}
+async function runArchiveOperation(command,payload={}){
+ if(activeJob)throw new Error('Espera a que termine la operación actual o cancélala antes de iniciar otra.');
+ const controller=new AbortController();activeJob={controller,command};
+ $('archiveProgressPanel').hidden=false;$('cancelArchiveJob').disabled=false;archiveProgress();
+ ['headerImport','noticeImport','dropzone','loadLocalPath'].forEach(id=>$(id).disabled=true);
+ try{return await archiveClient.request(command,payload,{signal:controller.signal,onProgress:archiveProgress});}
+ finally{activeJob=null;$('archiveProgressPanel').hidden=true;['headerImport','noticeImport','dropzone'].forEach(id=>$(id).disabled=false);if(state&&currentView()==='antecedentes')renderData();}
+}
+async function applyArchive(metadata,{calendar=state?.calendar||[],savedFilters={}}={}){
+ state={version:1,records:[],calendar,sources:metadata.sources,archive:metadata,meta:{demo:false,archived:true,importedAt:metadata.importedAt},lastImport:metadata.lastImport};
+ analysis=null;archiveQueryKey='';archiveQueryError='';historyCache=null;
+ restoreFilters(savedFilters);updateDatasetChrome();location.hash='antecedentes';refresh();
+ try{await saveState({...state,filters:filters()});$('saveStatus').textContent='Histórico guardado por bloques en este navegador';}catch(error){$('saveStatus').textContent='Histórico guardado; no se pudieron guardar las preferencias';toast('Las ventas quedaron guardadas por bloques. No se pudieron guardar las preferencias de esta pantalla.',true);}
+}
+async function exportArchive(){
+ try{const blob=await runArchiveOperation('export',{calendar:state.calendar,filters:filters()});downloadBlob(blob,'granjita_respaldo_completo.jsonl');toast('Respaldo completo preparado. Conserva el archivo descargado.');}catch(error){toast(error.name==='AbortError'?'Preparación del respaldo cancelada.':error.message,true);}
+}
+function downloadBlob(blob,name){const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);}
 async function selectFiles(fileList){
  if(!fileList?.length)return;
  if(!state){toast('Espera a que termine de recuperarse la información guardada y vuelve a seleccionar el archivo.',true);return;}
  try{
   location.hash='antecedentes';
-  toast('Leyendo los archivos en tu navegador…');const parsed=await readFiles(fileList);if(!parsed.rows.length)throw new Error('Los archivos no contienen renglones de datos.');
+  const files=Array.from(fileList),allCSV=files.every(file=>/\.(?:csv|tsv|txt)$/i.test(file.name));
+  if(state.archive&&!allCSV)throw new Error('Para agregar Excel a este histórico, guárdalo como CSV. Selecciona juntos los CSV que quieras incorporar.');
+  if(!allCSV&&files.some(file=>/\.(?:csv|tsv)$/i.test(file.name)&&file.size>64*1048576))throw new Error('Selecciona los CSV grandes en una carga aparte de los archivos de Excel.');
+  toast('Revisando los archivos en esta computadora…');
+  const parsed=allCSV?await runArchiveOperation('inspect',{files}):await readFiles(files);
+  if(!parsed.rows.length)throw new Error('Los archivos no contienen renglones de datos.');
+  if(allCSV){parsed.kind='archive';parsed.selectedFiles=files;parsed.inspections=parsed.files;parsed.sources=parsed.files;}
   pendingImport=parsed;const mapping=inferMapping(parsed.headers);$('importMode').value=state.meta.demo?'replace':'append';
-  $('importSummary').textContent=`${parsed.sources.length} archivo(s) · ${fmt(parsed.rows.length)} renglones. Revisa las columnas antes de incorporar la información.`;
+  $('importSummary').textContent=allCSV?`${files.length} archivo(s) · ${fmt(files.reduce((n,file)=>n+file.size,0)/1048576)} MB. La vista previa muestra una muestra; el archivo completo se leerá y guardará por bloques.`:`${parsed.sources.length} archivo(s) · ${fmt(parsed.rows.length)} renglones. Revisa las columnas antes de incorporar la información.`;
   $('mappingGrid').innerHTML=Object.entries(fieldNames).map(([key,label])=>`<div class="form-field"><label for="map-${key}">${e(label)}${['date','branch'].includes(key)?' *':''}</label><select id="map-${key}" data-mapping="${key}"><option value="">No disponible</option>${parsed.headers.map(h=>`<option value="${e(h)}" ${mapping[key]===h?'selected':''}>${e(h)}</option>`).join('')}</select></div>`).join('');
+  if(allCSV)$('mappingGrid').insertAdjacentHTML('afterbegin',files.map((file,index)=>`<div class="form-field"><label for="source-branch-${index}">Sucursal de ${e(file.name)}</label><select id="source-branch-${index}" data-source-branch="${index}"><option value="">Detectar desde la columna seleccionada</option>${BRANCHES.map(b=>`<option value="${b.id}">${e(b.name)} · confirmada para todo el archivo</option>`).join('')}</select></div>`).join(''));
   $('quantityIsKg').checked=!!mapping.quantityIsKg;
   $('importWarnings').hidden=!parsed.warnings.length;$('importWarnings').textContent=parsed.warnings.join(' ');
   $('importResult').innerHTML='';$('importPreview').innerHTML=table(['Fecha','Sucursal','Código / producto','Cantidad / peso','Importe'],parsed.rows.slice(0,3).map(row=>[e(row[mapping.date]),e(row[mapping.branch]),e(row[mapping.product]||row[mapping.code]),e(row[mapping.kg]??row[mapping.quantity]),e(row[mapping.amount])]));
   $('importDialog').showModal();
- }catch(error){toast(error.name==='NotReadableError'?'El navegador no pudo leer el archivo seleccionado. Vuelve a seleccionarlo y revisa que esté disponible en esta computadora.':error.message||'No se pudo leer el archivo.',true);}finally{$('salesFiles').value='';}
+ }catch(error){toast(error.name==='AbortError'?'Lectura cancelada. El histórico anterior se conservó.':error.name==='NotReadableError'?'El navegador no pudo leer el archivo seleccionado. Vuelve a seleccionarlo y revisa que esté disponible en esta computadora.':error.message||'No se pudo leer el archivo.',true);}finally{$('salesFiles').value='';}
 }
 function importMapping(){const mapping={quantityIsKg:$('quantityIsKg').checked};document.querySelectorAll('[data-mapping]').forEach(el=>mapping[el.dataset.mapping]=el.value||null);return mapping;}
+function selectedBranchesByFile(){
+ return Object.fromEntries(Array.from(document.querySelectorAll('[data-source-branch]')).filter(el=>el.value).map(el=>[el.dataset.sourceBranch,el.value]));
+}
 function normalizePending(){
  if(!pendingImport)throw new Error('Selecciona un archivo primero.');const mapping=importMapping();
- if(!mapping.date||!mapping.branch)throw new Error('Selecciona las columnas de fecha y sucursal.');
+ const overrides=selectedBranchesByFile();
+ if(!mapping.date||(!mapping.branch&&Object.keys(overrides).length!==pendingImport.selectedFiles?.length))throw new Error('Selecciona la fecha y la columna de sucursal o confirma la sucursal de cada archivo.');
  if(!mapping.product&&!mapping.code)throw new Error('Selecciona el producto o su código.');
  if(!mapping.kg&&!mapping.quantity&&!mapping.amount)throw new Error('Selecciona una columna de kilos, cantidad con su unidad, o importe.');
+ if(pendingImport.kind==='archive'){
+  const parts=pendingImport.selectedFiles.map((file,index)=>normalizeRows(pendingImport.rows.filter(r=>r.__sourceIndex===index),mapping,{sourceId:'muestra-'+index,branchOverride:overrides[index],quantityIsKg:mapping.quantityIsKg}));
+  const stats={accepted:0,rejected:0,excluded:0,duplicates:0};
+  for(const part of parts)for(const key of Object.keys(stats))stats[key]+=part.stats[key];
+  return {stats,records:parts.flatMap(p=>p.records),issues:parts.flatMap(p=>p.issues),warnings:['Resultados de la muestra. Los totales se calculan al guardar el archivo completo.',...pendingImport.warnings]};
+ }
  const known=new Set(state.sources.map(s=>s.signature));const append=$('importMode').value==='append'&&!state.meta.demo;
  const kept=pendingImport.sources.filter(s=>!append||!known.has(s.signature));const signatures=new Set(kept.map(s=>s.signature));
  const rows=pendingImport.rows.filter(r=>signatures.has(r.__sourceId));
@@ -200,6 +272,20 @@ async function commitImport(){
  $('commitImport').disabled=true;
  try{
   const result=normalizePending();showImportResult(result);
+  if(pendingImport.kind==='archive'){
+   const replace=$('importMode').value==='replace'||state.meta.demo;
+   if(replace&&!state.meta.demo&&!await requestConfirmation('Se cambiará el histórico activo de este navegador. Puedes descargar un respaldo antes de continuar.'))return;
+   const before=state.archive?.id,calendar=state.meta.demo?[]:state.calendar;
+   const payload={files:pendingImport.selectedFiles,inspections:pendingImport.inspections,mapping:importMapping(),branchOverrides:selectedBranchesByFile(),mode:replace?'replace':'append',calendar};
+   if(!replace&&!state.archive)payload.legacy={records:state.records,sources:state.sources};
+   $('importDialog').close();
+   const metadata=await runArchiveOperation('import',payload);
+   pendingImport=null;
+   if(metadata.id===before){toast('Los archivos ya estaban incorporados.');return;}
+   await applyArchive(metadata,{calendar});
+   toast(`${fmt(metadata.history.summary.rows)} registros en el histórico guardado.`);
+   return;
+  }
   if(!result.records.length)throw new Error(result.sources.length?'No hay registros utilizables. Revisa las columnas y observaciones.':'Los archivos ya están cargados. No se agregó una copia.');
   const replace=$('importMode').value==='replace'||state.meta.demo;
   if(replace&&!state.meta.demo&&!await requestConfirmation('Se reemplazarán las ventas cargadas en este navegador. Conserva tus archivos o descarga un respaldo antes de continuar.'))return;
@@ -215,13 +301,14 @@ async function commitImport(){
   try{await saveState(candidate);}catch(error){$('saveStatus').textContent='No se guardó la carga; se conserva el histórico anterior';throw error;}
   state=candidate;
   $('planningStart').value='';restoreFilters({});updateDatasetChrome();$('importDialog').close();pendingImport=null;analysis=null;location.hash='antecedentes';refresh();$('saveStatus').textContent='Antecedentes guardados en este navegador';toast(`${fmt(incorporated)} registros incorporados y guardados en Antecedentes.`);
- }catch(error){toast(error.message||'No se pudo incorporar la información.',true);}finally{$('commitImport').disabled=false;}
+ }catch(error){toast(error.name==='AbortError'?'Carga cancelada. Se conserva el histórico anterior.':error.message||'No se pudo incorporar la información.',true);}finally{$('commitImport').disabled=false;}
 }
 function downloadText(text,name,type='application/json'){const blob=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 function exportedRecords(){const records=currentView()==='antecedentes'?state.records:analysis.records;return records.map(r=>({fecha:r.date,hora:r.hour===null?'':String(r.hour).padStart(2,'0')+':00',sucursal:branchName(r.branch),codigo:r.code,producto:r.product,kilos:r.kg??'',cantidad:r.quantity??'',um:r.measureUnit??'',importe:r.amount??'',presentacion:r.unit,folio:r.ticket??''}));}
 
 ['headerImport','noticeImport','dropzone'].forEach(id=>$(id).addEventListener('click',()=>$('salesFiles').click()));
 $('salesFiles').addEventListener('change',event=>selectFiles(event.target.files));
+$('cancelArchiveJob').addEventListener('click',()=>{if(!activeJob)return;$('cancelArchiveJob').disabled=true;$('archiveProgressTitle').textContent='Cancelando…';activeJob.controller.abort();});
 $('historyFilters').addEventListener('submit',event=>event.preventDefault());
 ['historyYear','historyBranch'].forEach(id=>$(id).addEventListener('change',renderHistoryPeriods));
 $('historyYears').addEventListener('click',event=>{const button=event.target.closest('[data-history-year]');if(button){$('historyYear').value=button.dataset.historyYear;renderHistoryPeriods();}});
@@ -245,12 +332,9 @@ $('resetFilters').addEventListener('click',()=>{restoreFilters({});$('planningSt
 $('productSearch').addEventListener('input',()=>{productPage=0;renderProducts();});$('productSort').addEventListener('change',()=>{productPage=0;renderProducts();});
 $('productTable').addEventListener('click',event=>{const button=event.target.closest('[data-product-page]');if(button){productPage+=Number(button.dataset.productPage);renderProducts();}});
 $('exportProducts').addEventListener('click',()=>downloadCSV(productRows().map(p=>({codigo:p.code,producto:p.product,kilos:p.kg??'',importe:p.amount??'',presentaciones:p.units.join(' / '),renglones:p.rows})),'granjita_productos.csv'));
-$('exportRecords').addEventListener('click',()=>downloadCSV(exportedRecords(),'granjita_ventas_filtradas.csv'));
+$('exportRecords').addEventListener('click',()=>{if(state.archive){void exportArchive();return;}downloadCSV(exportedRecords(),'granjita_ventas_filtradas.csv');});
 $('downloadTemplate').addEventListener('click',()=>downloadCSV(csvTemplate(),'plantilla_ventas_granjita.csv'));
 $('printReport').addEventListener('click',()=>window.print());
-$('mobileMenu').addEventListener('click',()=>{$('mobileMenu').setAttribute('aria-expanded',String(document.body.classList.toggle('sidebar-open')));});
-document.addEventListener('keydown',event=>{if(event.key==='Escape'){document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');}});
-document.addEventListener('click',event=>{if(document.body.classList.contains('sidebar-open')&&!event.target.closest('.sidebar')&&!event.target.closest('#mobileMenu')){document.body.classList.remove('sidebar-open');$('mobileMenu').setAttribute('aria-expanded','false');}});
 window.addEventListener('hashchange',()=>{refresh(false);window.scrollTo({top:0,behavior:'instant'});});
 $('calendarForm').addEventListener('submit',async event=>{
  event.preventDefault();const start=$('eventStart').value,end=$('eventEnd').value;if(!parseDate(start)||!parseDate(end)){toast('Selecciona fechas válidas entre 1900 y 2199.',true);return;}if(start>end){toast('La fecha final debe ser igual o posterior a la inicial.',true);return;}
@@ -259,20 +343,36 @@ $('calendarForm').addEventListener('submit',async event=>{
  try{await saveState({...candidate,filters:filters()});state=candidate;$('calendarForm').reset();refresh();$('saveStatus').textContent='Guardado en este navegador';toast('Fecha agregada al calendario.');}catch(error){toast(error.message,true);}
 });
 $('calendarList').addEventListener('click',async event=>{const button=event.target.closest('[data-remove-event]');if(!button)return;const candidate={...state,calendar:state.calendar.filter(c=>c.id!==button.dataset.removeEvent)};try{await saveState({...candidate,filters:filters()});state=candidate;refresh();$('saveStatus').textContent='Guardado en este navegador';toast('Fecha retirada del calendario.');}catch(error){toast(error.message,true);}});
-$('restoreDemo').addEventListener('click',async()=>{if(!state.meta.demo&&!await requestConfirmation('Volverás a la demostración y se retirarán las ventas y fechas cargadas de esta vista. Descarga antes un respaldo si quieres conservar este conjunto.'))return;const demo=generateDemo(),candidate={...demo,version:1,sources:[],lastImport:null};try{await saveState(candidate);state=candidate;$('planningStart').value='';restoreFilters({});updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Demostración guardada en este navegador';toast('Demostración lista para explorar.');}catch(error){toast(error.message,true);}});
+$('restoreDemo').addEventListener('click',async()=>{if(!state.meta.demo&&!await requestConfirmation('Volverás a la demostración y se retirarán las ventas y fechas cargadas de esta vista. Descarga antes un respaldo si quieres conservar este conjunto.'))return;const demo=generateDemo(),candidate={...demo,version:1,sources:[],lastImport:null};try{await saveState(candidate);if(state.archive)await archiveClient.request('clear');state=candidate;$('planningStart').value='';restoreFilters({});updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Demostración guardada en este navegador';toast('Demostración lista para explorar.');}catch(error){toast(error.message,true);}});
 document.addEventListener('click',async event=>{
- if(event.target.closest('#backupState')){downloadText(JSON.stringify({...state,version:1,filters:filters()},null,2),'granjita_respaldo.json');return;}
+ if(event.target.closest('#backupState')){if(state.archive)await exportArchive();else downloadText(JSON.stringify({...state,version:1,filters:filters()},null,2),'granjita_respaldo.json');return;}
  if(event.target.closest('#restoreState')){
-  const input=document.createElement('input');input.type='file';input.accept='.json';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{
+  const input=document.createElement('input');input.type='file';input.accept='.json,.jsonl';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{
+   if(/\.jsonl$/i.test(file.name)){
+    if(!await requestConfirmation('Se restaurará este respaldo como histórico activo.'))return;
+    const metadata=await runArchiveOperation('restore',{file});
+    await applyArchive(metadata,{calendar:metadata.calendar,savedFilters:metadata.filters});
+    toast('Respaldo restaurado y guardado.');return;
+   }
    if(file.size>256*1024*1024)throw new Error('El respaldo supera el límite de 256 MB.');const restored=validateBackup(JSON.parse(await file.text()));
    if(!await requestConfirmation('Se restaurarán las ventas y el calendario del respaldo seleccionado, reemplazando el conjunto activo.'))return;
-   await saveState(restored);state=restored;restoreFilters(restored.filters);updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Respaldo guardado en este navegador';toast('Respaldo restaurado y guardado.');
+   await saveState(restored);if(state.archive)await archiveClient.request('clear');state=restored;restoreFilters(restored.filters);updateDatasetChrome();analysis=null;refresh();$('saveStatus').textContent='Respaldo guardado en este navegador';toast('Respaldo restaurado y guardado.');
   }catch(error){toast(error.message||'No se pudo restaurar el respaldo.',true);}};input.click();
  }
 });
 
 async function start(){
- try{const saved=await loadState();if(saved?.version===1&&Array.isArray(saved.records)&&Array.isArray(saved.calendar)&&Array.isArray(saved.sources)){state=saved;restoreFilters(saved.filters);}else{const demo=generateDemo();state={...demo,version:1,sources:[],lastImport:null};restoreFilters({});}updateDatasetChrome();refresh();$('saveStatus').textContent=state.meta.demo?'Demostración sintética · sin datos reales':'Información recuperada de este navegador';document.documentElement.dataset.ready='true';}
+ try{
+  const saved=await loadState();
+  let archived;
+  try{archived=await archiveClient.request('active');}catch(error){if(saved?.archive)throw error;}
+  if(archived){
+   const same=saved?.archive?.id===archived.id;
+   state={version:1,records:[],calendar:(same?saved.calendar:archived.calendar)||[],sources:archived.sources,archive:archived,meta:{demo:false,archived:true,importedAt:archived.importedAt},lastImport:archived.lastImport};
+   restoreFilters((same?saved.filters:archived.filters)||{});
+  }else if(saved?.version===1&&!saved.archive&&Array.isArray(saved.records)&&Array.isArray(saved.calendar)&&Array.isArray(saved.sources)){state=saved;restoreFilters(saved.filters);}else{const demo=generateDemo();state={...demo,version:1,sources:[],lastImport:null};restoreFilters({});}
+  updateDatasetChrome();refresh();$('saveStatus').textContent=state.meta.demo?'Demostración sintética · sin datos reales':'Información recuperada de este navegador';document.documentElement.dataset.ready='true';
+ }
  catch(error){console.error(error);$('saveStatus').textContent='No se pudo recuperar la información guardada';$('datasetNotice').hidden=false;$('datasetNotice').className='notice warning';$('datasetNotice').innerHTML='<div class="notice-copy"><strong>No pudimos abrir la información guardada</strong><p>Conserva tus archivos y recarga la página. Si el problema continúa, usa otro navegador o contacta al responsable del sistema.</p></div>';toast(error.message||'No se pudo iniciar la herramienta.',true);}
 }
 start();

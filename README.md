@@ -62,13 +62,15 @@ La lectura por ruta no está disponible al abrir el HTML con doble clic ni en Gi
 
 ## Exportes grandes
 
-La carga directa admite hasta 64 MB por archivo. Puedes reducir exportes con muchas columnas usando la utilidad local, que lee de forma secuencial y conserva el original:
+Selecciona los CSV o TSV grandes con **Seleccionar archivos de ventas**. El navegador revisa el formato y guarda los datos por bloques, con avance y opción de cancelar. El límite de 64 MB se mantiene en Excel y en la lectura por ruta local. Para agregar Excel a un histórico por bloques, guárdalo como CSV. Antecedentes muestra la cobertura completa y las vistas de análisis admiten hasta 200,000 registros por consulta. Si el periodo es demasiado amplio, acótalo por fecha, sucursal o producto.
+
+Si necesitas preparar un exporte con muchas columnas, la utilidad local conserva el original:
 
 ```text
 python scripts/preparar_csv.py "ruta/al/exporte.csv" --output-dir "ruta/a/ventas_preparadas" --rows-per-file 100000
 ```
 
-La utilidad conserva las columnas necesarias y genera fragmentos nuevos para su importación. No convierte cajas, combos ni mesas a un peso fijo ni sube datos a internet. El rendimiento depende del tamaño del conjunto y de la memoria disponible en el navegador. La primera versión está pensada para un piloto y limita el conjunto activo a 750,000 renglones; para históricos mayores se necesita ampliar el almacenamiento y procesamiento antes de considerarla una herramienta de producción.
+La utilidad conserva las columnas necesarias y genera fragmentos nuevos para su importación. El espacio disponible en el navegador determina el tamaño del histórico que puedes guardar. El respaldo de un histórico cargado por bloques utiliza `.jsonl` y se restaura desde **Antecedentes**.
 
 ## Cómo interpretar las vistas
 
@@ -104,4 +106,4 @@ El apartado Operación y pedidos documenta el alcance previsto para jefes de pis
 
 ## Verificación
 
-Las pruebas se ejecutan con `npm test` y cubren fechas, horas, sucursales, unidades, cierres, duplicados, referencias, cobertura de antecedentes, CSV, Excel, validación de respaldos y el lector por ruta del servidor local. La lectura de Excel usa la distribución local de SheetJS y su licencia está en `vendor/`.
+Instala las dependencias de pruebas con `npm install` y ejecuta `npm test`. La aplicación se ejecuta sin instalar dependencias. La lectura de Excel usa la distribución local de SheetJS y su licencia está en `vendor/`.

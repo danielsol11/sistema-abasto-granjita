@@ -161,7 +161,7 @@ test('cancelled sales and explicit transfers do not inflate sales', () => {
 test('safe duplicate key requires explicit ticket AND line; repeated legitimate items survive', () => {
   const withoutLine = normalize([row(), row()]);
   assert.equal(withoutLine.records.length, 2);
-  const withLine = normalize([row({ linea: '1' }), row({ linea: '1' }), row({ linea: '2' })]);
+  const withLine = normalize([row({ id_linea: '1' }), row({ id_linea: '1' }), row({ id_linea: '2' })]);
   assert.equal(withLine.records.length, 2);
   assert.equal(withLine.stats.duplicates, 1);
   assert.equal(analyze(withLine.records).summary.operations, 1);
@@ -214,12 +214,12 @@ test('filters preserve metric populations and product units', () => {
 });
 
 test('merging cross-file extracts preserves unidentifiable identical lines and flags conflicts', () => {
-  const a = normalizeRows([row({ linea: '1' })], inferMapping(Object.keys(row({ linea: '1' }))), { sourceId: 'a' }).records;
-  const b = normalizeRows([row({ linea: '1' }), row({ linea: '2' })], inferMapping(Object.keys(row({ linea: '1' }))), { sourceId: 'b' }).records;
+  const a = normalizeRows([row({ id_linea: '1' })], inferMapping(Object.keys(row({ id_linea: '1' }))), { sourceId: 'a' }).records;
+  const b = normalizeRows([row({ id_linea: '1' }), row({ id_linea: '2' })], inferMapping(Object.keys(row({ id_linea: '1' }))), { sourceId: 'b' }).records;
   const merged = mergeRecords(a, b);
   assert.equal(merged.records.length, 2);
   assert.equal(merged.duplicates, 1);
-  const c = normalizeRows([row({ linea: '1', kilos: 25 })], inferMapping(Object.keys(row({ linea: '1' }))), { sourceId: 'c' }).records;
+  const c = normalizeRows([row({ id_linea: '1', kilos: 25 })], inferMapping(Object.keys(row({ id_linea: '1' }))), { sourceId: 'c' }).records;
   const conflicting = mergeRecords(a, c);
   assert.equal(conflicting.conflicts, 1);
   assert.equal(conflicting.records[0].kg, 10.5);
@@ -252,4 +252,63 @@ test('demo is deterministic, visibly synthetic, complete across three branches, 
   assert.equal(result.quality.closedSalesRows, 0);
   assert.equal(result.quality.unobservedDays, 0);
   assert.ok(result.planning.every((p) => p.hasReference));
+});
+
+const EXPORT_HEADERS = ['origen', 'id', 'detalle_id', 'fecha', 'ticket', 'almacen_id', 'poliza_concepto', 'codigo', 'descripcion', 'linea', 'sublinea', 'subsublinea', 'cantidad', 'um', 'importe', 'iva', 'descuento', 'costo_venta', 'precio_venta', 'cancelado', 'almacen_nombre', 'creado', 'modificado', 'clasificacion', 'descripcion_sin_clasificacion', 'nombre_factura', 'dia', 'mes', 'periodo', 'fecha_sin_hora', 'dia_de_la_semana', 'semana', 'año'];
+const syntheticExport = (extra = {}) => ({ ...Object.fromEntries(EXPORT_HEADERS.map(name => [name, ''])), origen: 'sistema_sintetico_a', id: 'DEMO-DOC-1', detalle_id: 'DEMO-LINE-1', fecha: '2025-05-05T13:45:30', fecha_sin_hora: '2025-05-05', ticket: 'DEMO-TICKET-1', almacen_id: '99999', almacen_nombre: '001 matriz', codigo: 'DEMO-P01', descripcion: 'Producto sintético', linea: 'CATEGORIA-DEMO', cantidad: '12.5', um: 'kilogramos', clasificacion: 'cj', importe: '1250', cancelado: 'false', creado: '2025-05-06T09:00:00', modificado: '2025-05-07T18:00:00', ...extra });
+
+test('33-column export infers date-only, hour timestamp, warehouse name and actual detail identity', () => {
+  const raw = syntheticExport(), mapping = inferMapping(EXPORT_HEADERS);
+  assert.equal(mapping.date, 'fecha_sin_hora');
+  assert.equal(mapping.hour, 'fecha');
+  assert.equal(mapping.branch, 'almacen_nombre');
+  assert.equal(mapping.warehouseId, 'almacen_id');
+  assert.equal(mapping.lineId, 'detalle_id');
+  const result = normalizeRows([raw], mapping).records[0];
+  assert.equal(result.date, '2025-05-05');
+  assert.equal(result.hour, 13);
+  assert.equal(result.branch, '001');
+  assert.equal(result.kg, 12.5);
+  assert.equal(result.quantity, 12.5);
+  assert.equal(result.unit, 'cj');
+  assert.equal(result.measureUnit, 'kilogramos');
+  assert.equal(result.lineId, JSON.stringify(['sistema_sintetico_a', 'DEMO-LINE-1']));
+});
+
+test('an explicit hour wins over fecha and date-only fallback never fabricates midnight', () => {
+  const raw = syntheticExport({ hora: '08:12' });
+  assert.equal(normalize([raw]).records[0].hour, 8);
+  const dateOnly = normalize([syntheticExport({ fecha: '2025-05-05' })]);
+  assert.equal(dateOnly.records[0].hour, null);
+  assert.equal(dateOnly.stats.missingHour, 1);
+  const midnight = normalize([syntheticExport({ fecha: '2025-05-05T00:15:00' })]);
+  assert.equal(midnight.records[0].hour, 0);
+});
+
+test('warehouse database IDs do not become branch codes without an explicit confirmed override', () => {
+  const raw = syntheticExport({ almacen_nombre: '' });
+  assert.equal(normalize([raw]).stats.rejected, 1);
+  const result = normalizeRows([raw], inferMapping(EXPORT_HEADERS), { branchOverride: '003' });
+  assert.equal(result.records[0].branch, '003');
+  assert.throws(() => normalizeRows([raw], inferMapping(EXPORT_HEADERS), { branchOverride: 'otra' }), /sucursal/);
+  assert.equal(inferMapping(['fecha', 'almacen_id', 'importe']).branch, '');
+});
+
+test('commercial linea categories are not inferred as unique sale lines', () => {
+  const rows = [row({ linea: 'CARNE' }), row({ linea: 'CARNE' })];
+  const result = normalize(rows);
+  assert.equal(inferMapping(Object.keys(rows[0])).lineId, '');
+  assert.equal(result.records.length, 2);
+  assert.equal(result.stats.duplicates, 0);
+});
+
+test('detail IDs are namespaced by origin, including when a UI mapping omits the origin field', () => {
+  const rows = [syntheticExport(), syntheticExport({ origen: 'sistema_sintetico_b' })];
+  const mapping = inferMapping(EXPORT_HEADERS); delete mapping.origin;
+  const result = normalizeRows(rows, mapping);
+  assert.equal(result.records.length, 2);
+  assert.notEqual(result.records[0].lineId, result.records[1].lineId);
+  const duplicate = normalizeRows([syntheticExport(), syntheticExport()], mapping);
+  assert.equal(duplicate.records.length, 1);
+  assert.equal(duplicate.stats.duplicates, 1);
 });

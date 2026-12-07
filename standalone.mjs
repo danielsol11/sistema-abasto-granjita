@@ -4,8 +4,9 @@ import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const MODULE_ORDER = ['engine', 'files', 'storage', 'backup', 'charts', 'history', 'app'];
-const LOCAL_IMPORTS = new Map(MODULE_ORDER.map(name => [`./${name}.mjs`, `__granjita_${name}`]));
+const MODULE_ORDER = ['engine', 'files', 'storage', 'backup', 'charts', 'history', 'navigation', 'archive-client', 'app'];
+const WORKER_MODULES = ['engine', 'backup', 'csv-stream', 'archive-coverage', 'archive', 'archive-worker'];
+const LOCAL_IMPORTS = new Map([...MODULE_ORDER, ...WORKER_MODULES].map(name => [`./${name}.mjs`, `__granjita_${name.replaceAll('-', '_')}`]));
 
 function inlineSource(source, tagName) {
   // HTML raw-text parsing ignores JavaScript/CSS quoting. Escaping only the
@@ -33,7 +34,7 @@ function bundleModule(name, source) {
     return '';
   });
   if (/^[ \t]*import\b/m.test(code)) throw new Error(`Hay una importación no compatible en ${filename}.`);
-  code = code.replace(/^([ \t]*)export[ \t]+((?:async[ \t]+)?(?:function|class)|const|let|var)[ \t]+([\w$]+)/gm, (_, indent, kind, identifier) => {
+  code = code.replace(/^([ \t]*)export[ \t]+((?:async[ \t]+)?(?:function\*?|class)|const|let|var)[ \t]+([\w$]+)/gm, (_, indent, kind, identifier) => {
     exports.push(identifier);
     return `${indent}${kind} ${identifier}`;
   });
@@ -47,7 +48,7 @@ function bundleModule(name, source) {
   }
   if (!exports.length) throw new Error(`El módulo ${filename} no exporta ninguna API.`);
   return {
-    code: `/* ${filename} */\nconst __granjita_${name} = (() => {\n${body}\nreturn Object.freeze({ ${[...new Set(exports)].join(', ')} });\n})();`,
+    code: `/* ${filename} */\nconst ${LOCAL_IMPORTS.get('./'+filename)} = (() => {\n${body}\nreturn Object.freeze({ ${[...new Set(exports)].join(', ')} });\n})();`,
     exports,
   };
 }
@@ -80,12 +81,14 @@ export async function buildStandalone({ projectRoot = path.dirname(fileURLToPath
   const root = path.resolve(projectRoot);
   const inputPaths = [
     'index.html', 'styles.css', 'favicon.svg', 'vendor/xlsx.full.min.js',
-    ...MODULE_ORDER.map(name => `src/${name}.mjs`),
+    ...new Set([...MODULE_ORDER, ...WORKER_MODULES].map(name => `src/${name}.mjs`)),
   ];
   const buffers = await Promise.all(inputPaths.map(file => fs.readFile(path.join(root, file))));
   const sources = new Map(inputPaths.map((file, index) => [file, buffers[index].toString('utf8')]));
   const modules = MODULE_ORDER.map(name => bundleModule(name, sources.get(`src/${name}.mjs`)));
-  const application = `(() => {\n'use strict';\n${modules.map(module => module.code).join('\n\n')}\n})();\n`;
+  const workerSource = WORKER_MODULES.map(name => bundleModule(name, sources.get(`src/${name}.mjs`)).code).join('\n\n');
+  new vm.Script(workerSource, { filename: 'granjita-worker.js' });
+  const application = `(() => {\n'use strict';\nglobalThis.__GRANJITA_ARCHIVE_WORKER_SOURCE__ = ${JSON.stringify(workerSource)};\n${modules.map(module => module.code).join('\n\n')}\n})();\n`;
   const vendor = sources.get('vendor/xlsx.full.min.js');
   const css = sources.get('styles.css');
   const favicon = `data:image/svg+xml;base64,${Buffer.from(sources.get('favicon.svg'), 'utf8').toString('base64')}`;

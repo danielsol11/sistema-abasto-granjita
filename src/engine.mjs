@@ -115,8 +115,13 @@ export function inferMapping(headers) {
   const hasDescription = pick('descripcion', 'nombre_producto', 'descripcion_sin_clasificacion');
   return {
     date: pick('fecha_solo_dia', 'fecha_sin_hora', 'fecha_venta', 'fecha', 'date'),
-    hour: pick('hora_venta', 'hora', 'hour'),
-    branch: pick('sucursal_codigo', 'codigo_sucursal', 'sucursal', 'sucursal_nombre', 'branch', 'almacen'),
+    // A timestamp in fecha may supply the hour even when date uses fecha_sin_hora.
+    // Parseability alone does not establish that this is the customer's purchase time.
+    hour: pick('hora_venta', 'hora', 'hour') || pick('fecha'),
+    branch: pick('sucursal_codigo', 'codigo_sucursal', 'sucursal', 'sucursal_nombre', 'branch', 'almacen_nombre', 'almacen'),
+    // Warehouse database IDs are not branch codes. Keep this separate for an
+    // explicit catalog/override; never reinterpret database IDs as branch codes.
+    warehouseId: pick('almacen_id', 'id_almacen'),
     code: pick('codigo_producto_base', 'codigo_producto', 'codigo_sap', 'codigo', 'sku', ...(hasDescription ? ['producto'] : [])),
     product: hasDescription || pick('nombre_producto', 'producto', 'product', 'articulo'),
     kg: pick('kilos', 'kilogramos', 'kg', 'peso_kg', 'cantidad_kg', 'kilos_vendidos', 'peso_real'),
@@ -129,7 +134,9 @@ export function inferMapping(headers) {
     ticket: pick('folio_nota_de_venta', 'folio_nota', 'folio_venta', 'ticket', 'folio', 'nota'),
     movement: pick('tipo_movimiento', 'tipo_venta', 'movimiento'),
     cancelled: pick('cancelada', 'cancelado', 'cancelled', 'anulada'),
-    lineId: pick('id_renglon', 'id_linea', 'numero_linea', 'renglon', 'linea'),
+    origin: pick('origen', 'sistema_origen', 'source_system'),
+    // linea in the supplied schema is a commercial category, not a unique row.
+    lineId: pick('detalle_id', 'id_detalle', 'id_renglon', 'id_linea', 'numero_linea', 'renglon'),
   };
 }
 
@@ -141,6 +148,10 @@ function hash(text) {
 
 export function normalizeRows(rows, mapping = inferMapping(Object.keys(rows[0] || {})), options = {}) {
   const records = [], issues = [], seenLines = new Map();
+  const overrideRequested = options.branchOverride != null && options.branchOverride !== '';
+  const branchOverride = overrideRequested ? normalizeBranch(options.branchOverride) : null;
+  if (overrideRequested && !branchOverride) throw new Error('La sucursal confirmada para el archivo no es válida.');
+  const inferredOrigin = mapping.origin === undefined ? inferMapping(Object.keys(rows[0] || {})).origin : '';
   const stats = { input: rows.length, accepted: 0, rejected: 0, excluded: 0, duplicates: 0, missingKg: 0, missingAmount: 0, missingHour: 0, issueCount: 0 };
   const issue = (row, field, reason, severity = 'error') => {
     stats.issueCount++;
@@ -159,7 +170,7 @@ export function normalizeRows(rows, mapping = inferMapping(Object.keys(rows[0] |
       stats.excluded++; issue(rowNumber, 'movement', 'Movimiento interno excluido de las ventas.', 'info'); return;
     }
     const date = parseDate(read(row, 'date'), { date1904: row.__date1904 === true });
-    const branch = normalizeBranch(read(row, 'branch'));
+    const branch = branchOverride || normalizeBranch(read(row, 'branch'));
     const code = String(read(row, 'code') ?? '').trim();
     const product = String(read(row, 'product') ?? code).trim();
     let bad = false;
@@ -188,11 +199,21 @@ export function normalizeRows(rows, mapping = inferMapping(Object.keys(rows[0] |
     if (Number.isNaN(amount)) { bad = true; issue(rowNumber, 'amount', 'Importe con formato no numérico.'); }
     if (kg == null && amount == null) { bad = true; issue(rowNumber, 'measures', 'No hay kilos ni importe válidos para analizar.'); }
     if (bad) { stats.rejected++; return; }
-    let hour = parseHour(read(row, 'hour'));
+    const rawHour = read(row, 'hour');
+    const dateHourColumn = ['fecha', 'fechaventa', 'fechafactura', 'date'].includes(header(mapping.hour || ''));
+    let hour = parseHour(rawHour);
+    if (dateHourColumn && finite(rawHour)) {
+      const fraction = rawHour - Math.floor(rawHour);
+      hour = fraction > 0 ? parseHour(fraction) : null;
+    }
     if (!mapping.hour && typeof read(row, 'date') === 'string' && /[t ]\d{1,2}:\d{2}/i.test(read(row, 'date'))) hour = parseHour(read(row, 'date'));
-    if (hour == null && !missing(read(row, 'hour'))) issue(rowNumber, 'hour', 'Hora no interpretable; se conserva la venta sin hora.', 'warning');
+    const dateOnlyHour = dateHourColumn && (finite(rawHour) || (typeof rawHour === 'string' && !/[t ]\d{1,2}:\d{2}/i.test(rawHour) && parseDate(rawHour)));
+    if (hour == null && !missing(rawHour) && !dateOnlyHour) issue(rowNumber, 'hour', 'Hora no interpretable; se conserva la venta sin hora.', 'warning');
     const ticket = missing(read(row, 'ticket')) ? null : String(read(row, 'ticket')).trim();
-    const lineId = missing(read(row, 'lineId')) ? null : String(read(row, 'lineId')).trim();
+    const rawLineId = missing(read(row, 'lineId')) ? null : String(read(row, 'lineId')).trim();
+    const origin = String(read(row, 'origin') ?? (inferredOrigin ? row[inferredOrigin] : '') ?? '').trim();
+    // JSON tuple avoids ambiguous delimiters while preserving separate table IDs.
+    const lineId = rawLineId && origin ? JSON.stringify([origin, rawLineId]) : rawLineId;
     if (ticket && lineId) {
       const key = `${branch}\u001f${date}\u001f${ticket}\u001f${lineId}`;
       if (seenLines.has(key)) {
