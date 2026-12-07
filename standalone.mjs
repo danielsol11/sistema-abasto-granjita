@@ -110,7 +110,7 @@ export async function buildStandalone({ projectRoot = path.dirname(fileURLToPath
     `<link rel="icon" href="${favicon}" type="image/svg+xml">`, 'favicon.svg');
   output = replaceOnce(output, /<script\b[^>]*\bsrc=["']\.\/vendor\/xlsx\.full\.min\.js["'][^>]*>\s*<\/script>/i,
     `<script data-granjita-vendor="xlsx">\n${safeVendor}\n</script>`, 'lector de Excel');
-  output = replaceOnce(output, /<script\b[^>]*\bsrc=["']\.\/src\/app\.mjs["'][^>]*>\s*<\/script>/i,
+  output = replaceOnce(output, /<script\b[^>]*\bsrc=["']\.\/src\/app\.mjs(?:\?[^"']*)?["'][^>]*>\s*<\/script>/i,
     `<script data-granjita-application>\n${safeApplication}\n</script>`, 'aplicación');
   assertEmbeddedResources(output, css);
 

@@ -169,7 +169,7 @@ export async function readFiles(inputFiles) {
     const name = String(file.name || 'archivo.csv');
     const extension = name.split('.').pop().toLowerCase();
     if (!['csv', 'tsv', 'txt', 'xlsx', 'xls'].includes(extension)) throw new Error(`«${name}» no es CSV, TSV, XLS o XLSX.`);
-    if (file.size > MAX_BYTES) throw new Error(`«${name}» supera 64 MB. Divide la base en archivos más pequeños.`);
+    if (file.size > MAX_BYTES) throw new Error(`«${name}» rebasa el límite de esta modalidad. Si es CSV o TSV, selecciónalo en una carga aparte de los archivos de Excel. Si es Excel, guárdalo como CSV para cargarlo por bloques.`);
     const buffer = await file.arrayBuffer();
     const signature = await sha256(buffer);
     if (signatures.has(signature)) {
