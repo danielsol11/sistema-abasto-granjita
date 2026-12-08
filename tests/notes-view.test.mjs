@@ -18,6 +18,8 @@ test('note export keeps midnight, maps calle_7 and excludes cancellations from f
   assert.equal(result.rows,1);
   assert.equal(result.hours[0],1);
   assert.equal(result.hours[5],0);
+  assert.equal(result.weekdays[0][0],1);
+  assert.equal(result.weekdays.flat().reduce((sum,value)=>sum+value,0),1);
 });
 
 test('activating notes leaves the existing invoice archive active in its original database', async () => {

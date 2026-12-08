@@ -2,11 +2,11 @@ import {BRANCHES,inferMapping,normalizeRows,generateDemo,analyze,mergeRecords,pa
 import {readFiles,csvTemplate,downloadCSV} from './files.mjs';
 import {loadState,saveState} from './storage.mjs';
 import {validateBackup} from './backup.mjs';
-import {renderBars,renderLines,renderHeatmap} from './charts.mjs';
+import {renderBars,renderLines} from './charts.mjs';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=notas-1';
-import {bindNotesView} from './notes-view.mjs';
+import {bindNotesView} from './notes-view.mjs?v=notas-horas-2';
 
 const $=id=>document.getElementById(id);
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,16 +22,15 @@ const dateText=(date,long=false)=>date?new Intl.DateTimeFormat('es-MX',{day:'2-d
 const shortDate=date=>date?date.slice(8,10)+'/'+date.slice(5,7)+'/'+date.slice(0,4):'—';
 const branchName=id=>BRANCHES.find(b=>b.id===id)?.name||(id==='all'?'Todas las sucursales':id);
 const branchColor=id=>BRANCHES.find(b=>b.id===id)?.color||'#3A6EA5';
-const fieldNames={date:'Fecha de venta',hour:'Hora de compra',branch:'Sucursal',code:'Código de producto',product:'Nombre de producto',kg:'Peso real en kilos, si existe',quantity:'Cantidad vendida',measureUnit:'Unidad de medida de la cantidad',amount:'Importe de venta · MXN',unit:'Presentación / clasificación',ticket:'Folio de nota o ticket',lineId:'ID de renglón, si existe',cancelled:'Indicador de cancelación',movement:'Tipo de movimiento'};
+const fieldNames={date:'Fecha de venta',branch:'Sucursal',code:'Código de producto',product:'Nombre de producto',kg:'Peso real en kilos, si existe',quantity:'Cantidad vendida',measureUnit:'Unidad de medida de la cantidad',amount:'Importe de venta · MXN',unit:'Presentación / clasificación',ticket:'Folio de nota o ticket',lineId:'ID de renglón, si existe',cancelled:'Indicador de cancelación',movement:'Tipo de movimiento'};
 const descriptors={
  resumen:['EL PANORAMA DE TU OPERACIÓN','Cada sucursal, mejor preparada.','Encuentra el ritmo de tus ventas y prepara las próximas decisiones.'],
  patrones:['DIRECCIÓN Y ANÁLISIS','Conoce el ritmo de la venta.','Días, meses y fechas que ayudan a preparar la operación.'],
  productos:['PRODUCTOS Y PRESENTACIONES','Cada producto cuenta una historia.','Consulta kilos, importes y presentaciones con el histórico seleccionado.'],
- horarios:['DÍAS Y HORARIOS','La actividad, hora por hora.','Una vista de las compras reales para conversar sobre cobertura y trabajo.'],
  planeacion:['JEFES DE PISO','Prepara los próximos días.','Referencias de venta para cada sucursal a partir de días comparables.'],
  calendario:['CONTEXTO DE LA OPERACIÓN','Las fechas también cuentan.','Distingue cierres conocidos, temporadas y fechas importantes.'],
  antecedentes:['ANTECEDENTES','Facturas','Consulta la cobertura de las facturas que alimentan ventas y productos.'],
- notas:['ANTECEDENTES','Notas de venta','Consulta a qué horas se registran las ventas por sucursal.'],
+ notas:['ANTECEDENTES','Notas de venta (horas)','Consulta a qué horas se registran las ventas por sucursal.'],
  operacion:['SIGUIENTE ETAPA','La operación que estamos preparando.','El camino acordado para conectar clientes, sucursales y CEDIS.']
 };
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
@@ -99,13 +98,12 @@ function refresh(recompute=true){
    document.querySelectorAll('.view').forEach(el=>el.hidden=true);
    $('archiveQueryText').textContent=archiveQueryError||'Consultando el periodo seleccionado sin cargar todo el histórico en memoria…';return;
   }
-  const hourNote=view==='horarios'?' La hora proviene del registro de venta. Confirma cómo la captura el sistema antes de usarla para ajustar turnos.':'';
-  $('archiveQueryText').textContent=`${fmt(analysis.summary.rows)} registros en la consulta. El histórico completo contiene ${fmt(getHistory().summary.rows)}. Puedes cambiar el periodo. Cada consulta admite hasta 200,000 registros.${hourNote}`;
+  $('archiveQueryText').textContent=`${fmt(analysis.summary.rows)} registros en la consulta. El histórico completo contiene ${fmt(getHistory().summary.rows)}. Puedes cambiar el periodo. Cada consulta admite hasta 200,000 registros.`;
  }else if(independent){if(recompute)analysis=null;}else if(recompute||!analysis)analysis=analyze(state.records,state.calendar,f);
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
- if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='horarios')renderHours();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else renderRoadmap();
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else renderRoadmap();
 }
 function scheduleArchiveQuery(f,key){
  archiveQueryController?.abort();archiveQueryController=new AbortController();
@@ -147,13 +145,6 @@ function renderProducts(){
  $('productTable').innerHTML=table(['Producto / código','Kilos','Importe · MXN','Presentaciones','Renglones'],shown.map(p=>[`<span class="product-name">${e(p.product)}<small>${e(p.code)}</small></span>`,e(fmt(p.kg)),e(money(p.amount)),e(p.units.join(', ')||'No indicada'),e(fmt(p.rows))]))+`<div class="table-pagination"><span>${fmt(items.length)} productos · Página ${productPage+1} de ${pages}</span><div><button class="btn ghost small" type="button" data-product-page="-1" ${productPage===0?'disabled':''}>Anterior</button><button class="btn ghost small" type="button" data-product-page="1" ${productPage>=pages-1?'disabled':''}>Siguiente</button></div></div>`;
  renderBars($('productChart'),items.slice(0,12).map(p=>({label:p.product,value:metricValue(p),color:'#5798d2'})),{unit:unit(),format:chartFormat,maxItems:12});
 }
-function renderHours(){
- const s=analysis.summary,timed=analysis.records.filter(r=>r.hour!==null);const cells=analysis.hourly.filter(c=>c.hasData&&finite(selectedMetric()==='kg'?c.avgKg:c.avgAmount));const peak=[...cells].sort((a,b)=>(selectedMetric()==='kg'?b.avgKg:b.avgAmount)-(selectedMetric()==='kg'?a.avgKg:a.avgAmount))[0];
- $('hourMetrics').innerHTML=metricCard('Renglones con hora',fmt(timed.length),`${percent(timed.length,s.rows)} del conjunto seleccionado`)+metricCard('Franja con mayor promedio',peak?String(peak.hour).padStart(2,'0')+':00':'—',peak?`${peak.label} · ${metricFormat(selectedMetric()==='kg'?peak.avgKg:peak.avgAmount)}`:'Sin hora válida')+metricCard('Renglones sin hora',fmt(s.missingHourRows),'Se conservan en los totales de venta')+metricCard(s.operations===null?'Folios identificados':'Operaciones',fmt(s.operations??s.ticketCount),s.operations===null?'Renglones no equivalen a clientes':'No representa personas distintas');
- renderHeatmap($('hourHeatmap'),analysis.hourly.map(c=>({day:c.weekday,hour:c.hour,value:c.hasData?(selectedMetric()==='kg'?c.avgKg:c.avgAmount):null,count:c.activeDays})),{unit:unit(),format:chartFormat});
- const hours=Array.from({length:24},(_,hour)=>{const hs=analysis.hourly.filter(c=>c.hour===hour&&c.hasData&&finite(metricValue(c)));return{label:String(hour).padStart(2,'0')+':00',value:hs.length?hs.reduce((sum,c)=>sum+metricValue(c),0):null,color:'#5798d2'};});
- renderBars($('hourChart'),hours,{unit:unit(),format:chartFormat,maxItems:24});
-}
 function renderPlanning(){
  $('planningTable').innerHTML=table(['Fecha','Sucursal','Referencia · kg','Referencia · MXN','Días comparables','Estado'],analysis.planning.map(p=>[`${e(dateText(p.date))}<small class="cell-note">${e(p.label)}</small>`,`<span class="branch-dot" style="background:${branchColor(p.branch)}"></span>${e(branchName(p.branch))}`,e(fmt(p.kg)),e(money(p.amount)),`${e(p.kgSamples)} con kilos / ${e(p.amountSamples)} con importe`,`<span class="badge ${p.closed?'amber':p.hasReference?'blue':'muted'}">${p.closed?'Cierre declarado':p.hasReference?'Referencia histórica':'Histórico insuficiente'}</span>`]),'Selecciona un periodo con ventas para construir referencias.');
 }
@@ -165,21 +156,20 @@ function renderData(){
  const history=getHistory(),s=history.summary,rows=s.rows;
  $('exportRecords').lastChild.textContent=state.archive?'Descargar histórico JSONL':'Exportar antecedentes';
  $('dataPeriod').textContent=s.first?`${dateText(s.first)} – ${dateText(s.last)}`:'Sin antecedentes cargados';
- $('historyMetrics').innerHTML=metricCard('Registros de venta',fmt(rows),`${fmt(s.productsCount)} productos · ${fmt(s.branchesCount)} sucursales`)+metricCard('Años registrados',fmt(s.yearsCount),history.years.map(y=>y.year).join(' · ')||'Sin años registrados')+metricCard('Meses con registros',fmt(s.monthsCount),'Periodos distintos de año y mes')+metricCard('Días con registros',fmt(s.daysCount),`${fmt(s.hoursCount)} franjas horarias presentes`);
+ $('historyMetrics').innerHTML=metricCard('Registros de venta',fmt(rows),`${fmt(s.productsCount)} productos · ${fmt(s.branchesCount)} sucursales`)+metricCard('Años registrados',fmt(s.yearsCount),history.years.map(y=>y.year).join(' · ')||'Sin años registrados')+metricCard('Meses con registros',fmt(s.monthsCount),'Periodos distintos de año y mes')+metricCard('Días con registros',fmt(s.daysCount),'Fechas distintas del histórico');
  $('dataStatus').innerHTML=[['Conjunto activo',state.meta.demo?'Demostración sintética':'Antecedentes cargados'],['Primera venta registrada',s.first?shortDate(s.first):'—'],['Última venta registrada',s.last?shortDate(s.last):'—'],['Archivos incorporados',state.meta.demo?'Demostración':fmt(state.sources.length)],['Con peso real',`${fmt(rows-s.missingKgRows)} · ${percent(rows-s.missingKgRows,rows)}`],['Última incorporación',state.meta.importedAt?new Date(state.meta.importedAt).toLocaleString('es-MX'):'Demostración']].map(([label,value])=>`<div class="stat-row"><span>${e(label)}</span><strong>${e(value)}</strong></div>`).join('')+'<div class="history-backups"><button type="button" class="btn secondary small" id="backupState">Descargar respaldo</button><button type="button" class="btn ghost small" id="restoreState">Restaurar respaldo</button></div><p class="form-help">El enlace y el código no contienen tus bases. Cada navegador conserva su propia información; utiliza el respaldo para trasladarla.</p>';
  const oldYear=$('historyYear').value;
  $('historyYear').innerHTML='<option value="all">Todos los años</option>'+history.years.map(y=>`<option value="${y.year}">${y.year}</option>`).join('');
  $('historyYear').value=history.years.some(y=>String(y.year)===oldYear)?oldYear:'all';
  $('historyYears').innerHTML=history.years.map(y=>`<button type="button" class="history-year" data-history-year="${y.year}" aria-pressed="${String(y.year)===String($('historyYear').value)}"><strong>${y.year}</strong><span>${fmt(y.rows)} registros</span><small>${y.months.map(m=>MONTHS[m-1]).join(' · ')}</small></button>`).join('')||'<p>No hay años registrados.</p>';
  renderHistoryPeriods();
- $('historyBranches').innerHTML=table(['Sucursal','Registros','Días con información','Primera venta','Última venta','Horas presentes'],BRANCHES.map(b=>{const row=history.branches.find(r=>r.branch===b.id);return[`<span class="branch-dot" style="background:${b.color}"></span>${e(b.name)}`,e(fmt(row?.rows??0)),e(fmt(row?.days??0)),e(row?.first?shortDate(row.first):'Sin registros'),e(row?.last?shortDate(row.last):'Sin registros'),e(row?row.hours.length+' de 24':'—')];}));
+ $('historyBranches').innerHTML=table(['Sucursal','Registros','Días con información','Primera venta','Última venta'],BRANCHES.map(b=>{const row=history.branches.find(r=>r.branch===b.id);return[`<span class="branch-dot" style="background:${b.color}"></span>${e(b.name)}`,e(fmt(row?.rows??0)),e(fmt(row?.days??0)),e(row?.first?shortDate(row.first):'Sin registros'),e(row?.last?shortDate(row.last):'Sin registros')];}));
  $('sourcesTable').innerHTML=table(['Archivo / hoja','Incorporado el','Registros leídos','Conservados','Periodo de ventas'],history.sources.map(source=>[`${e(source.name)}<small class="cell-note">${e(source.sheet||source.encoding||'Archivo de ventas')}</small>`,e(source.importedAt?new Date(source.importedAt).toLocaleString('es-MX'):'Sin fecha de carga registrada'),e(fmt(source.rows)),e(fmt(source.accepted)),e(source.first?`${shortDate(source.first)} – ${shortDate(source.last)}`:'Sin registros incorporados')]),state.meta.demo?'La demostración usa registros ficticios; todavía no hay archivos incorporados.':'No hay archivos registrados.');
  const warnings=[...(state.lastImport?.warnings||[])];
- if(s.missingHourRows)warnings.push(`${fmt(s.missingHourRows)} registros sin hora válida. Se conservan en los totales y no se asignan a medianoche.`);
  if(s.missingKgRows)warnings.push(`${fmt(s.missingKgRows)} registros sin peso real. No se convierten cajas ni combos a kilos fijos.`);
  if(s.missingAmountRows)warnings.push(`${fmt(s.missingAmountRows)} registros sin importe. El dato ausente no equivale a cero.`);
  const stats=state.lastImport?.stats;
- $('qualityList').innerHTML=(stats?`<div class="notice"><div class="notice-copy"><strong>Última importación</strong><p>${fmt(stats.accepted)} incorporados · ${fmt(stats.rejected)} rechazados · ${fmt(stats.excluded)} cancelados o movimientos excluidos · ${fmt(stats.duplicates)} duplicados identificados.</p></div></div>`:'')+(warnings.length?`<ul class="status-list">${warnings.map(w=>`<li>${e(w)}</li>`).join('')}</ul>`:'<p>Todos los registros conservados tienen fecha, hora, kilos e importe válidos.</p>')+(state.lastImport?.issues?.length?`<details><summary>Ver observaciones de los registros (${fmt(state.lastImport.issues.length)})</summary>${table(['Fila','Campo','Observación'],state.lastImport.issues.slice(0,100).map(i=>[e(i.row),e(fieldNames[i.field]||i.field),e(i.reason)]))}</details>`:'');
+ $('qualityList').innerHTML=(stats?`<div class="notice"><div class="notice-copy"><strong>Última importación</strong><p>${fmt(stats.accepted)} incorporados · ${fmt(stats.rejected)} rechazados · ${fmt(stats.excluded)} cancelados o movimientos excluidos · ${fmt(stats.duplicates)} duplicados identificados.</p></div></div>`:'')+(warnings.length?`<ul class="status-list">${warnings.map(w=>`<li>${e(w)}</li>`).join('')}</ul>`:'<p>Todos los registros conservados tienen fecha, kilos e importe válidos.</p>')+(state.lastImport?.issues?.length?`<details><summary>Ver observaciones de los registros (${fmt(state.lastImport.issues.length)})</summary>${table(['Fila','Campo','Observación'],state.lastImport.issues.slice(0,100).map(i=>[e(i.row),e(fieldNames[i.field]||i.field),e(i.reason)]))}</details>`:'');
  const localMode=location.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
  $('loadLocalPath').disabled=!localMode||!!activeJob;$('localFilePath').disabled=!localMode;
  $('localPathHelp').textContent=localMode?'Escribe una ruta dentro de la carpeta Empresa_Codex, absoluta o relativa a esa carpeta. Solo se lee el archivo que indiques; no se modifica.':'La lectura por ruta requiere abrir Iniciar Granjita.cmd y entrar a http://127.0.0.1:4173. Desde este enlace utiliza Seleccionar archivos.';
@@ -194,10 +184,7 @@ async function renderHistoryPeriods(){
  const sequence=++archiveCoverageSequence;let scoped;
  try{scoped=state.archive?(year==='all'&&branch==='all'?getHistory():await archiveClient.request('coverage',{year,branch})):(year==='all'&&branch==='all'?getHistory():summarizeHistory(state.records.filter(r=>(year==='all'||r.date.startsWith(year+'-'))&&(branch==='all'||r.branch===branch))));}catch(error){toast(error.message,true);return;}
  if(sequence!==archiveCoverageSequence)return;
- $('historyMonths').innerHTML=table(['Año / mes','Registros','Días con información','Primer día','Último día','Horas presentes'],scoped.months.map(m=>[`${e(MONTHS[m.month-1])} ${m.year}`,e(fmt(m.rows)),e(fmt(m.days)),e(shortDate(m.first)),e(shortDate(m.last)),e(m.hours.length+' de 24')]),'No hay registros para este año y sucursal.');
- const present=new Map(scoped.hours.map(h=>[h.hour,h]));
- $('historyHours').innerHTML=Array.from({length:24},(_,hour)=>{const item=present.get(hour);return `<span class="history-hour${item?' present':''}" title="${item?fmt(item.rows)+' registros en '+fmt(item.days)+' días':'Sin registros'}"><strong>${String(hour).padStart(2,'0')}:00</strong><small>${item?fmt(item.rows):'Sin registros'}</small></span>`;}).join('');
- $('historyHoursNote').textContent=`${fmt(scoped.summary.hoursCount)} de 24 franjas con registros · ${fmt(scoped.summary.missingHourRows)} registros sin hora. Cada franja abarca una hora; 00:00 incluye las ventas de 00:00 a 00:59.`;
+ $('historyMonths').innerHTML=table(['Año / mes','Registros','Días con información','Primer día','Último día'],scoped.months.map(m=>[`${e(MONTHS[m.month-1])} ${m.year}`,e(fmt(m.rows)),e(fmt(m.days)),e(shortDate(m.first)),e(shortDate(m.last))]),'No hay registros para este año y sucursal.');
  $('historyYears').querySelectorAll('[data-history-year]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.historyYear===year)));
 }
 function renderRoadmap(){
@@ -319,7 +306,7 @@ async function commitImport(){
  }catch(error){toast(error.name==='AbortError'?'Carga cancelada. Se conserva el histórico anterior.':error.message||'No se pudo incorporar la información.',true);}finally{$('commitImport').disabled=false;}
 }
 function downloadText(text,name,type='application/json'){const blob=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
-function exportedRecords(){const records=currentView()==='antecedentes'?state.records:analysis.records;return records.map(r=>({fecha:r.date,hora:r.hour===null?'':String(r.hour).padStart(2,'0')+':00',sucursal:branchName(r.branch),codigo:r.code,producto:r.product,kilos:r.kg??'',cantidad:r.quantity??'',um:r.measureUnit??'',importe:r.amount??'',presentacion:r.unit,folio:r.ticket??''}));}
+function exportedRecords(){const records=currentView()==='antecedentes'?state.records:analysis.records;return records.map(r=>({fecha:r.date,sucursal:branchName(r.branch),codigo:r.code,producto:r.product,kilos:r.kg??'',cantidad:r.quantity??'',um:r.measureUnit??'',importe:r.amount??'',presentacion:r.unit,folio:r.ticket??''}));}
 
 ['headerImport','noticeImport','dropzone'].forEach(id=>$(id).addEventListener('click',()=>$('salesFiles').click()));
 $('salesFiles').addEventListener('change',event=>selectFiles(event.target.files));

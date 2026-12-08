@@ -1,5 +1,5 @@
 import {createArchiveClient} from './archive-client.mjs';
-import {renderBars} from './charts.mjs';
+import {renderBars,renderHeatmap} from './charts.mjs';
 
 const number = new Intl.NumberFormat('es-MX');
 const hourLabel = hour => String(hour).padStart(2, '0') + ':00';
@@ -7,6 +7,7 @@ const hourLabel = hour => String(hour).padStart(2, '0') + ':00';
 /** Aggregate every saved day that matches the filters, without sampling rows. */
 export function notesHours(sources, branch, period) {
   const hours = Array(24).fill(0);
+  const weekdays = Array.from({length:7}, () => Array(24).fill(0));
   const dates = new Set();
   let rows = 0;
   let missing = 0;
@@ -17,10 +18,14 @@ export function notesHours(sources, branch, period) {
       dates.add(day.date);
       rows += day.rows;
       missing += day.missingHourRows;
-      day.hours.forEach((count, hour) => { hours[hour] += count; });
+      const weekday = (new Date(day.date+'T00:00:00Z').getUTCDay()+6)%7;
+      day.hours.forEach((count, hour) => {
+        hours[hour] += count;
+        weekdays[weekday][hour] += count;
+      });
     }
   }
-  return {hours, rows, missing, days: dates.size};
+  return {hours, weekdays, rows, missing, days: dates.size};
 }
 
 export function bindNotesView() {
@@ -42,12 +47,28 @@ export function bindNotesView() {
     get('notesCoverage').textContent = active
       ? `${number.format(result.rows)} renglones en ${number.format(result.days)} fechas · ${number.format(result.missing)} sin hora válida. Histórico completo: ${number.format(active.history.summary.rows)} renglones en ${sources.length} archivo(s).`
       : 'Carga el CSV de notas de venta para ver las horas registradas.';
-    get('notesChart').hidden = !result.rows;
+    get('notesHourlyDetail').hidden = !result.rows;
     get('notesPeak').textContent = '';
     if (!result.rows) return;
     const peak = Math.max(...result.hours);
     if (peak) get('notesPeak').textContent = `Mayor cantidad de renglones a las ${hourLabel(result.hours.indexOf(peak))} (${number.format(peak)}).`;
-    renderBars(get('notesChart'), result.hours.map((value,hour)=>({label:hourLabel(hour),value,color:'#5798d2'})), {unit:'renglones',format:value=>number.format(value),maxItems:24});
+    const hourGrid = get('notesHours');
+    hourGrid.replaceChildren(...result.hours.map((count,hour)=>{
+      const cell=document.createElement('span');
+      cell.className=count?'history-hour present':'history-hour';
+      const label=document.createElement('strong');
+      label.textContent=hourLabel(hour);
+      const amount=document.createElement('small');
+      amount.textContent=count?number.format(count):'Sin registros';
+      cell.append(label,amount);
+      return cell;
+    }));
+    const coveredHours=result.hours.filter(count=>count>0).length;
+    get('notesHoursNote').textContent=`${coveredHours} de 24 franjas con registros · ${number.format(result.missing)} renglones sin hora válida.`;
+    const chartOptions={unit:'renglones',format:value=>number.format(value)};
+    renderBars(get('notesChart'), result.hours.map((value,hour)=>({label:hourLabel(hour),value:value||null,color:'#5798d2'})), {...chartOptions,maxItems:24});
+    const cells=result.weekdays.flatMap((hours,day)=>hours.map((value,hour)=>({day,hour,value:value||null})));
+    renderHeatmap(get('notesHeatmap'),cells,chartOptions);
   }
 
   function setActive(value) {
