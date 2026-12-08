@@ -5,7 +5,8 @@ import {validateBackup} from './backup.mjs';
 import {renderBars,renderLines,renderHeatmap} from './charts.mjs';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
-import {createArchiveClient} from './archive-client.mjs';
+import {createArchiveClient} from './archive-client.mjs?v=notas-1';
+import {bindNotesView} from './notes-view.mjs';
 
 const $=id=>document.getElementById(id);
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -29,7 +30,8 @@ const descriptors={
  horarios:['DÍAS Y HORARIOS','La actividad, hora por hora.','Una vista de las compras reales para conversar sobre cobertura y trabajo.'],
  planeacion:['JEFES DE PISO','Prepara los próximos días.','Referencias de venta para cada sucursal a partir de días comparables.'],
  calendario:['CONTEXTO DE LA OPERACIÓN','Las fechas también cuentan.','Distingue cierres conocidos, temporadas y fechas importantes.'],
- antecedentes:['MEMORIA DE VENTAS','Tus antecedentes, en un solo lugar.','Carga, conserva y conoce el contenido de tus bases antes de analizarlas.'],
+ antecedentes:['ANTECEDENTES','Facturas','Consulta la cobertura de las facturas que alimentan ventas y productos.'],
+ notas:['ANTECEDENTES','Notas de venta','Consulta a qué horas se registran las ventas por sucursal.'],
  operacion:['SIGUIENTE ETAPA','La operación que estamos preparando.','El camino acordado para conectar clientes, sucursales y CEDIS.']
 };
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
@@ -39,6 +41,7 @@ let state=null,analysis=null,pendingImport=null,toastTimer=null,saveSequence=0,p
 let historyCache=null,historyRecords=null,historySources=null;
 const navigation=bindNavigation();
 const archiveClient=createArchiveClient();
+const notesView=bindNotesView();
 let activeJob=null,archiveQueryKey='',archiveQuerySequence=0,archiveCoverageSequence=0,archiveQueryError='',archiveQueryPending=false,archiveQueryController=null;
 const selectedMetric=()=>$('metricFilter').value||'kg';
 const metricValue=row=>row?.[selectedMetric()];
@@ -46,7 +49,7 @@ const metricFormat=value=>selectedMetric()==='amount'?money(value):`${fmt(value)
 const chartFormat=value=>selectedMetric()==='amount'?money(value):fmt(value);
 const unit=()=>selectedMetric()==='amount'?'MXN':'kg';
 const filters=()=>({branch:$('branchFilter').value,product:$('productFilter').value,start:$('fromFilter').value,end:$('toFilter').value,metric:selectedMetric(),planningStart:$('planningStart').value});
-const currentView=()=>location.hash==='#datos'?'antecedentes':location.hash.slice(1) in descriptors?location.hash.slice(1):'resumen';
+const currentView=()=>location.hash==='#datos'?'antecedentes':location.hash==='#horarios'?'notas':Object.hasOwn(descriptors,location.hash.slice(1))?location.hash.slice(1):'resumen';
 const percent=(value,total)=>finite(value)&&finite(total)&&total>0?nf.format(value/total*100)+' %':'—';
 function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('warning',error);$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
 async function persist(){if(!state)return;const sequence=++saveSequence;$('saveStatus').textContent='Guardando en este navegador…';try{await saveState({...state,filters:filters(),version:1});if(sequence===saveSequence)$('saveStatus').textContent='Guardado en este navegador';}catch(error){$('saveStatus').textContent='No se pudo guardar: conserva tus archivos';toast(error.message||'No se pudo guardar la información.',true);}}
@@ -69,14 +72,24 @@ function updateDatasetChrome(){
 }
 function refresh(recompute=true){
  if(!state)return;
- const f=filters(),view=currentView(),independent=['antecedentes','calendario','operacion'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
+ const f=filters(),view=currentView(),independent=['antecedentes','notas','calendario','operacion'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
  $('filterError').hidden=independent||!invalid;
  if(invalid&&!independent){$('filterError').textContent='La fecha inicial debe ser igual o anterior a la fecha final.';return;}
  const d=descriptors[view];$('pageEyebrow').textContent=d[0];$('pageTitle').textContent=d[1];$('pageDescription').textContent=d[2];
  const navigationLabel=document.querySelector(`[data-view="${view}"]`);$('breadcrumbCurrent').textContent=navigationLabel?Array.from(navigationLabel.childNodes).filter(node=>node.nodeType===3).map(node=>node.textContent).join('').trim():d[1];
  document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==`view-${view}`);
  document.querySelectorAll('[data-view]').forEach(el=>{if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
- $('globalFilters').hidden=['antecedentes','calendario','operacion'].includes(view);
+ $('globalFilters').hidden=independent;
+ $('headerImport').hidden=view==='notas';
+ $('datasetNotice').hidden=view==='notas'||!state.meta.demo;
+ if(view==='notas'){
+  $('dataPeriod').textContent='';
+  $('datasetBadge').hidden=true;
+  navigation.closeMobile({restoreFocus:false});
+  void notesView.load();
+  return;
+ }
+ $('datasetBadge').hidden=false;
  $('archiveQueryNotice').hidden=independent||!state.archive;
  navigation.closeMobile({restoreFocus:false});
  if(state.archive&&!independent){
@@ -228,6 +241,8 @@ async function selectFiles(fileList){
   if(!allCSV&&files.some(file=>/\.(?:csv|tsv)$/i.test(file.name)&&file.size>64*1048576))throw new Error('Selecciona los CSV grandes en una carga aparte de los archivos de Excel.');
   toast('Revisando los archivos en esta computadora…');
   const parsed=allCSV?await runArchiveOperation('inspect',{files}):await readFiles(files);
+  const hasNotesHeader = headers => headers.some(header=>/^folio_nota_de_venta$/i.test(header));
+  if(allCSV?parsed.files.some(file=>hasNotesHeader(file.headers)):hasNotesHeader(parsed.headers))throw new Error('Abre Antecedentes → Notas de venta para incorporar ese archivo por separado.');
   if(!parsed.rows.length)throw new Error('Los archivos no contienen renglones de datos.');
   if(allCSV){parsed.kind='archive';parsed.selectedFiles=files;parsed.inspections=parsed.files;parsed.sources=parsed.files;}
   pendingImport=parsed;const mapping=inferMapping(parsed.headers);$('importMode').value=state.meta.demo?'replace':'append';

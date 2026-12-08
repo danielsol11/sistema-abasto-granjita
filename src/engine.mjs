@@ -102,7 +102,7 @@ export function parseNumber(value) {
 }
 
 export function normalizeBranch(value) {
-  const text = clean(value).replace(/\s+/g, ' ');
+  const text = clean(value).replace(/[\s_]+/g, ' ');
   if (/^0*1(?:\.0+)?$/.test(text) || /\bcorral(?:ito)?\b/.test(text) || /^001\b/.test(text)) return '001';
   if (/^0*2(?:\.0+)?$/.test(text) || /calpulalpan|\bcalpu\b/.test(text) || /^002\b/.test(text)) return '002';
   if (/^0*3(?:\.0+)?$/.test(text) || /calle\s*0?7\b/.test(text) || /^003\b/.test(text)) return '003';

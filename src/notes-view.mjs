@@ -1,0 +1,132 @@
+import {createArchiveClient} from './archive-client.mjs';
+import {renderBars} from './charts.mjs';
+
+const number = new Intl.NumberFormat('es-MX');
+const hourLabel = hour => String(hour).padStart(2, '0') + ':00';
+
+/** Aggregate every saved day that matches the filters, without sampling rows. */
+export function notesHours(sources, branch, period) {
+  const hours = Array(24).fill(0);
+  const dates = new Set();
+  let rows = 0;
+  let missing = 0;
+  for (const source of sources) {
+    for (const day of source.coverage.days) {
+      if (branch !== 'all' && day.branch !== branch) continue;
+      if (period !== 'all' && !day.date.startsWith(period)) continue;
+      dates.add(day.date);
+      rows += day.rows;
+      missing += day.missingHourRows;
+      day.hours.forEach((count, hour) => { hours[hour] += count; });
+    }
+  }
+  return {hours, rows, missing, days: dates.size};
+}
+
+export function bindNotesView() {
+  const get = id => document.getElementById(id);
+  const client = createArchiveClient({notes:true});
+  const picker = get('notesFiles');
+  const status = get('notesStatus');
+  const progress = get('notesProgress');
+  const submit = get('notesCommit');
+  let active = null;
+  let selected = null;
+  let controller = null;
+  let loading = null;
+  let initialized = false;
+
+  function render() {
+    const sources = active?.sources || [];
+    const result = notesHours(sources, get('notesBranch').value, get('notesPeriod').value);
+    get('notesCoverage').textContent = active
+      ? `${number.format(result.rows)} renglones en ${number.format(result.days)} fechas · ${number.format(result.missing)} sin hora válida. Histórico completo: ${number.format(active.history.summary.rows)} renglones en ${sources.length} archivo(s).`
+      : 'Carga el CSV de notas de venta para ver las horas registradas.';
+    get('notesChart').hidden = !result.rows;
+    get('notesPeak').textContent = '';
+    if (!result.rows) return;
+    const peak = Math.max(...result.hours);
+    if (peak) get('notesPeak').textContent = `Mayor cantidad de renglones a las ${hourLabel(result.hours.indexOf(peak))} (${number.format(peak)}).`;
+    renderBars(get('notesChart'), result.hours.map((value,hour)=>({label:hourLabel(hour),value,color:'#5798d2'})), {unit:'renglones',format:value=>number.format(value),maxItems:24});
+  }
+
+  function setActive(value) {
+    active = value;
+    const period = get('notesPeriod');
+    const selectedPeriod = period.value;
+    period.replaceChildren(new Option('Todo el histórico', 'all'));
+    for (const year of active?.history.years || []) period.append(new Option(String(year.year), String(year.year)));
+    for (const month of active?.history.months || []) period.append(new Option(month.period, month.period));
+    if (Array.from(period.options).some(option => option.value === selectedPeriod)) period.value = selectedPeriod;
+    render();
+  }
+
+  const load = () => {
+    if(initialized || loading) return loading;
+    loading = client.request('active').then(value => {setActive(value);initialized=true;}).catch(error => {status.textContent=error.message;}).finally(()=>{loading=null;});
+    return loading;
+  };
+
+  async function run(command, payload) {
+    controller = new AbortController();
+    picker.disabled = true;
+    submit.disabled = true;
+    get('notesCancel').hidden = false;
+    get('notesCancel').disabled = false;
+    progress.hidden = false;
+    progress.removeAttribute('value');
+    try {
+      return await client.request(command, payload, {signal:controller.signal,onProgress:update=>{
+        const phases={inspect:'Revisando el formato',hash:'Identificando el archivo',import:'Guardando notas por bloques',commit:'Activando las notas guardadas'};
+        status.textContent = [phases[update.phase] || 'Procesando', update.name, `${number.format(update.rows || 0)} renglones`].filter(Boolean).join(' · ');
+        if(update.total>0) progress.value = Math.min(100, update.loaded / update.total * 100);
+        if(update.phase==='commit')get('notesCancel').disabled=true;
+      }});
+    } finally {
+      controller=null;
+      picker.disabled=false;
+      submit.disabled=!selected;
+      progress.hidden=true;
+      get('notesCancel').hidden=true;
+    }
+  }
+  get('notesCancel').addEventListener('click',()=>{get('notesCancel').disabled=true;controller?.abort();});
+  picker.addEventListener('change', async () => {
+    const files = Array.from(picker.files);
+    selected = null;
+    submit.disabled = true;
+    try {
+      if (!files.length) return;
+      await load();
+      if (!initialized) throw new Error('No se pudo abrir el histórico de notas.');
+      const inspection = await run('inspect', {files});
+      const expected = ['hora','almacen','folio_nota_de_venta','fecha_sin_hora','producto','descripcion','cantidad','um','importe','cancelada'];
+      if(inspection.files.some(file => !expected.every(column=>file.headers.includes(column)))) {
+        throw new Error('Este apartado necesita el CSV de notas de venta con su hora, sucursal y folio. Selecciona el exporte de notas de venta.');
+      }
+      selected = {files, inspections:inspection.files};
+      status.textContent = `${files.map(file=>file.name).join(', ')}. Se usará la columna hora y se excluirán las notas canceladas.`;
+      submit.disabled=false;
+    } catch(error) {
+      status.textContent=error.name==='AbortError'?'Revisión cancelada.':error.message;
+    } finally {picker.value='';}
+  });
+  submit.addEventListener('click', async () => {
+    if (!selected || controller) return;
+    try {
+      const previous = active?.id;
+      const value = await run('import', {...selected,mode:'append'});
+      selected=null;
+      submit.disabled=true;
+      setActive(value);
+      status.textContent = previous===value.id
+        ? 'Estos archivos ya estaban incorporados.'
+        : `Se guardaron ${number.format(value.lastImport.stats.accepted)} renglones de notas. ${number.format(value.lastImport.stats.excluded)} excluidos y ${number.format(value.lastImport.stats.rejected)} rechazados.`;
+    } catch(error) {
+      status.textContent=error.name==='AbortError'?'Carga cancelada.':error.message;
+    }
+  });
+  get('notesBranch').addEventListener('change',render);
+  get('notesPeriod').addEventListener('change',render);
+  return {load};
+}

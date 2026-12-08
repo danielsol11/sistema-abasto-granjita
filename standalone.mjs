@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const MODULE_ORDER = ['engine', 'files', 'storage', 'backup', 'charts', 'history', 'navigation', 'archive-client', 'app'];
+const MODULE_ORDER = ['engine', 'files', 'storage', 'backup', 'charts', 'history', 'navigation', 'archive-client', 'notes-view', 'app'];
 const WORKER_MODULES = ['engine', 'backup', 'csv-stream', 'archive-coverage', 'archive', 'archive-worker'];
 const LOCAL_IMPORTS = new Map([...MODULE_ORDER, ...WORKER_MODULES].map(name => [`./${name}.mjs`, `__granjita_${name.replaceAll('-', '_')}`]));
 
@@ -28,7 +28,7 @@ function bundleModule(name, source) {
   const declarations = [];
   const exports = [];
   let code = source.replace(/^\s*import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"];?[ \t]*\r?$/gm, (_, bindings, specifier) => {
-    const namespace = LOCAL_IMPORTS.get(specifier);
+    const namespace = LOCAL_IMPORTS.get(specifier.split('?')[0]);
     if (!namespace) throw new Error(`Importación no local en ${filename}: ${specifier}`);
     declarations.push(`const { ${resolveBindings(bindings, filename)} } = ${namespace};`);
     return '';

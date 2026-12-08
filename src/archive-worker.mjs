@@ -1,8 +1,8 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze } from './engine.mjs';
+import { inferMapping, normalizeRows, analyze } from './engine.mjs?v=notas-1';
 import { validateBackup } from './backup.mjs';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
-import { getActiveArchive, beginArchiveImport, stageArchiveRecords, commitArchiveImport, abortArchiveImport, queryArchiveRecords, iterateArchiveRecords, clearActiveArchive } from './archive.mjs';
+import { getActiveArchive, beginArchiveImport, stageArchiveRecords, commitArchiveImport, abortArchiveImport, queryArchiveRecords, iterateArchiveRecords, clearActiveArchive, useNotesArchive } from './archive.mjs?v=notas-1';
 
 const BATCH_SIZE = 2000;
 const QUERY_LIMIT = 200000;
@@ -377,5 +377,8 @@ export function createArchiveWorkerHandler(overrides = {}) {
 
 export const handleWorkerRequest = createArchiveWorkerHandler();
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof self.document === 'undefined') {
-  self.onmessage = event => { void handleWorkerRequest(event.data,message => self.postMessage(message)); };
+  self.onmessage = event => {
+    if(event.data?.command==='initialize-notes'){useNotesArchive();return;}
+    void handleWorkerRequest(event.data,message => self.postMessage(message));
+  };
 }

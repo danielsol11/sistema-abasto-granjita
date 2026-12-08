@@ -4,11 +4,16 @@
  * never erases the previous version. In-progress data belongs to its session.
  * No network, runtime dependency or all-history in-memory materialization.
  */
-const ARCHIVE_DB = 'granjita-antecedentes-archive';
+let archiveDatabaseName = 'granjita-antecedentes-archive';
 const ARCHIVE_VERSION = 1;
 const ARCHIVE_QUERY_LIMIT = 200000;
 const ARCHIVE_MAX_ROW = Number.MAX_SAFE_INTEGER;
 let archiveDatabasePromise = null;
+
+export function useNotesArchive() {
+  if (archiveDatabasePromise) throw new Error('El almacenamiento ya está abierto.');
+  archiveDatabaseName = 'granjita-notas-de-venta-archive';
+}
 
 function archiveError(message, code = 'ARCHIVE_ERROR', cause) {
   const error = new Error(message, cause ? { cause } : undefined);
@@ -41,7 +46,7 @@ function openArchiveDatabase() {
   if (archiveDatabasePromise) return archiveDatabasePromise;
   if (!globalThis.indexedDB || !globalThis.IDBKeyRange) return Promise.reject(archiveError('Este navegador no permite almacenar históricos grandes con IndexedDB.', 'ARCHIVE_UNAVAILABLE'));
   archiveDatabasePromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(ARCHIVE_DB, ARCHIVE_VERSION);
+    const request = indexedDB.open(archiveDatabaseName, ARCHIVE_VERSION);
     let settled = false;
     const fail = error => { if (!settled) { settled = true; archiveDatabasePromise = null; reject(error); } };
     const timer = setTimeout(() => fail(archiveError('El archivo local no respondió. Cierra otras pestañas del sistema y vuelve a intentar.', 'ARCHIVE_BLOCKED')), 10000);
