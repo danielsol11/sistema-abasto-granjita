@@ -1,12 +1,13 @@
 import {BRANCHES,inferMapping,normalizeRows,generateDemo,analyze,mergeRecords,parseDate} from './engine.mjs';
 import {readFiles,csvTemplate,downloadCSV} from './files.mjs';
-import {loadState,saveState} from './storage.mjs';
+import {loadState,saveState} from './storage.mjs?v=operaciones-1';
 import {validateBackup} from './backup.mjs';
 import {renderBars,renderLines} from './charts.mjs';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=notas-1';
-import {bindNotesView} from './notes-view.mjs?v=notas-horas-2';
+import {bindNotesView} from './notes-view.mjs?v=operaciones-1';
+import {bindOperations} from './operations-view.mjs?v=operaciones-1';
 
 const $=id=>document.getElementById(id);
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,7 +32,7 @@ const descriptors={
  calendario:['CONTEXTO DE LA OPERACIÓN','Las fechas también cuentan.','Distingue cierres conocidos, temporadas y fechas importantes.'],
  antecedentes:['ANTECEDENTES','Facturas','Consulta la cobertura de las facturas que alimentan ventas y productos.'],
  notas:['ANTECEDENTES','Notas de venta (horas)','Consulta a qué horas se registran las ventas por sucursal.'],
- operacion:['SIGUIENTE ETAPA','La operación que estamos preparando.','El camino acordado para conectar clientes, sucursales y CEDIS.']
+ operacion:['ABASTO Y CALL CENTER','Operaciones y pedidos','Prepara el borrador por sucursal, incorpora los pedidos de clientes y revisa el surtido para el Frío.']
 };
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
 document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=`<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[el.dataset.icon]||icons.overview}</svg>`;});
@@ -41,6 +42,11 @@ let historyCache=null,historyRecords=null,historySources=null;
 const navigation=bindNavigation();
 const archiveClient=createArchiveClient();
 const notesView=bindNotesView();
+const operationsView=bindOperations({
+ getState:()=>state,
+ getNotes:notesView.sources,
+ queryInvoices:async filters=>(await archiveClient.request('query',{filters,calendar:state.calendar,limit:200000})).records
+});
 let activeJob=null,archiveQueryKey='',archiveQuerySequence=0,archiveCoverageSequence=0,archiveQueryError='',archiveQueryPending=false,archiveQueryController=null;
 const selectedMetric=()=>$('metricFilter').value||'kg';
 const metricValue=row=>row?.[selectedMetric()];
@@ -80,7 +86,7 @@ function refresh(recompute=true){
  document.querySelectorAll('[data-view]').forEach(el=>{if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
  $('globalFilters').hidden=independent;
  $('headerImport').hidden=view==='notas';
- $('datasetNotice').hidden=view==='notas'||!state.meta.demo;
+ $('datasetNotice').hidden=['notas','operacion'].includes(view)||!state.meta.demo;
  if(view==='notas'){
   $('dataPeriod').textContent='';
   $('datasetBadge').hidden=true;
@@ -103,7 +109,7 @@ function refresh(recompute=true){
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
- if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else renderRoadmap();
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else void operationsView.open();
 }
 function scheduleArchiveQuery(f,key){
  archiveQueryController?.abort();archiveQueryController=new AbortController();
@@ -186,10 +192,6 @@ async function renderHistoryPeriods(){
  if(sequence!==archiveCoverageSequence)return;
  $('historyMonths').innerHTML=table(['Año / mes','Registros','Días con información','Primer día','Último día'],scoped.months.map(m=>[`${e(MONTHS[m.month-1])} ${m.year}`,e(fmt(m.rows)),e(fmt(m.days)),e(shortDate(m.first)),e(shortDate(m.last))]),'No hay registros para este año y sucursal.');
  $('historyYears').querySelectorAll('[data-history-year]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.historyYear===year)));
-}
-function renderRoadmap(){
- const items=[['Jefes de piso y pedidos','Revisar sugerencias por sucursal, ajustar cantidades y autorizar. Incorporar pedidos extraordinarios con una nueva revisión.','Inventario validado, horarios de corte y responsables.'],['Call center y clientes','Cartera de la empresa, registro de solicitudes anticipadas y seguimiento hasta preparación y entrega.','Definir atención, responsables y confirmación de disponibilidad.'],['CEDIS y embarques','Consolidar pedidos autorizados, confirmar surtido, preparar cargas y registrar salida y recepción.','Rutas, capacidad y tiempos reales de entrega.'],['Inventario, traspasos y conservación','Distinguir ubicación física y destino del producto. Registrar traspasos, merma y capacidad fría, incluido el posible resguardo de Calle 7 en Corralito.','Saldos confiables y evaluación de conservación y almacenamiento.']];
- $('operationRoadmap').innerHTML=items.map(([title,description,needs])=>`<article class="panel"><div class="panel-header"><h2 class="panel-title">${e(title)}</h2><span class="badge muted">Previsto</span></div><div class="panel-body detail-list"><p>${e(description)}</p><div><strong>Antes de habilitarlo</strong><p>${e(needs)}</p></div></div></article>`).join('');
 }
 function requestConfirmation(message){return new Promise(resolve=>{const dialog=$('confirmDialog');$('confirmMessage').textContent=message;const done=value=>{dialog.close();$('confirmAccept').onclick=null;$('confirmCancel').onclick=null;dialog.oncancel=null;resolve(value);};$('confirmAccept').onclick=()=>done(true);$('confirmCancel').onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};dialog.showModal();});}
 function archiveProgress(progress={}){

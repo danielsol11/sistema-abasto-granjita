@@ -2,6 +2,7 @@
 const DB_NAME = 'granjita-planeacion-local';
 const STORE = 'state';
 const STATE_KEY = 'main';
+const OPERATIONS_PREFIX = 'operations:';
 const FALLBACK_KEY = 'granjita-planeacion-state-v1';
 const MODE_KEY = 'granjita-planeacion-storage-mode';
 const MAX_FALLBACK_CHARS = 4 * 1024 * 1024;
@@ -43,6 +44,34 @@ async function transact(mode, operation) {
       tx.oncomplete = () => resolve(result);
       tx.onerror = () => reject(tx.error || request.error || new Error('No se completó el cambio en el almacenamiento local.'));
       tx.onabort = () => reject(tx.error || new Error('El navegador canceló el guardado local.'));
+    });
+  } finally { db.close(); }
+}
+
+export async function loadOrder(key) {
+  return (await transact('readonly', store => store.get(OPERATIONS_PREFIX + key))) ?? null;
+}
+
+export async function saveOrder(key, order, expectedRevision) {
+  const db = await openDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const request = store.get(OPERATIONS_PREFIX + key);
+      let conflict = false;
+      request.onsuccess = () => {
+        if ((request.result?.revision ?? 0) !== expectedRevision) {
+          conflict = true;
+          tx.abort();
+          return;
+        }
+        store.put(order, OPERATIONS_PREFIX + key);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(conflict
+        ? new Error('Otra pestaña actualizó este pedido. Recarga el borrador y vuelve a aplicar tu cambio.')
+        : tx.error || new Error('No se pudo guardar el pedido en este navegador.'));
     });
   } finally { db.close(); }
 }

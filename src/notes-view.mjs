@@ -149,5 +149,8 @@ export function bindNotesView() {
   });
   get('notesBranch').addEventListener('change',render);
   get('notesPeriod').addEventListener('change',render);
-  return {load};
+  return {load, async sources() {
+    await load();
+    return active?.sources ?? [];
+  }};
 }

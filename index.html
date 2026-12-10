@@ -27,7 +27,7 @@
       <a class="nav-item" href="#calendario" data-view="calendario"><span class="nav-icon" data-icon="calendar"></span>Calendario operativo</a>
       <a class="nav-item" href="#antecedentes" data-view="antecedentes"><span class="nav-icon" data-icon="database"></span>Antecedentes<span class="nav-count" id="sourceCount">Demo</span></a>
       <div class="nav-group-label">SIGUIENTE ETAPA</div>
-      <a class="nav-item" href="#operacion" data-view="operacion"><span class="nav-icon" data-icon="route"></span>Operación y pedidos<span class="badge muted">Después</span></a>
+      <a class="nav-item" href="#operacion" data-view="operacion"><span class="nav-icon" data-icon="route"></span>Operaciones y pedidos</a>
     </nav>
     <div class="sidebar-footer">
       <div class="sidebar-stage">Primera etapa<span>Análisis histórico</span></div>
@@ -113,8 +113,57 @@
           </div>
         </article>
       </section>
-      <section class="view" id="view-operacion" aria-label="Operación y pedidos, siguiente etapa" hidden>
-        <div class="notice warning"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Alcance previsto para la siguiente etapa</strong><p>Esta versión trabaja con históricos. La operación requiere acordar responsables, entregas e inventarios validados con NetSuite.</p></div></div><div class="grid-2" id="operationRoadmap"></div>
+      <section class="view" id="view-operacion" aria-label="Operaciones y pedidos" hidden>
+        <article class="panel">
+          <div class="panel-body field-grid">
+            <div class="form-field"><label for="opsBranch">Sucursal</label><select id="opsBranch"><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
+            <div class="form-field"><label for="opsDate">Fecha de entrega o recolección</label><input id="opsDate" type="date" required></div>
+            <div><span class="form-label">Preparar borrador</span><strong id="opsPreparation">—</strong><p class="form-help" id="opsEvidence"></p></div>
+            <div><span class="form-label">Ventana operativa para el Frío</span><strong id="opsWindow">—</strong><p class="form-help">La salida de las unidades depende de la preparación y la documentación.</p></div>
+          </div>
+        </article>
+        <p class="form-help">Los borradores y pedidos del call center se guardan en este navegador. El pedido autorizado se descarga para compartirlo con el Frío.</p>
+        <p id="opsStatus" class="form-help" role="status"></p>
+        <datalist id="opsCatalog"></datalist>
+        <article class="panel">
+          <div class="panel-header"><div><h2 class="panel-title">Pedidos del call center</h2><p class="panel-description">Captura la recolección y deja el seguimiento para el siguiente turno. Los pedidos confirmados actualizan el borrador.</p></div></div>
+          <div class="panel-body">
+            <form id="opsRequest" class="field-grid">
+              <div class="form-field"><label for="opsCustomer">Cliente o referencia</label><input id="opsCustomer" name="customer" required maxlength="100"></div>
+              <div class="form-field"><label for="opsRequestCode">Código de producto</label><input id="opsRequestCode" name="code" list="opsCatalog" required maxlength="80"></div>
+              <div class="form-field"><label for="opsRequestKg">Kilos comprometidos</label><input id="opsRequestKg" name="kg" type="number" min="0.001" max="1000000" step="0.001" required></div>
+              <div class="form-field"><label for="opsPickup">Hora estimada de recolección</label><input id="opsPickup" name="pickup" type="time" required></div>
+              <div class="form-field"><label for="opsRequestStatus">Estado del cliente</label><select id="opsRequestStatus" name="status"><option value="pendiente">Pendiente de confirmar</option><option value="confirmado">Confirmado</option><option value="cancelado">Cancelado</option></select></div>
+              <div class="form-field"><label for="opsHandoff">Pendiente para el siguiente turno</label><input id="opsHandoff" name="handoff" maxlength="240"></div>
+              <label class="toggle"><input name="account" type="checkbox">Cuenta enviada al cliente</label>
+              <div class="toolbar"><button class="btn primary" type="submit" id="opsSaveRequest">Guardar pedido del cliente</button><button class="btn secondary" type="button" id="opsStopEdit" hidden>Cancelar edición</button></div>
+            </form>
+          </div>
+          <div class="table-wrap" id="opsRequests"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-header"><div><h2 class="panel-title">Borrador para el Frío</h2><p class="panel-description">Jefe de piso · confirma los kilos físicos y revisa el faltante.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
+          <div class="panel-body">
+            <div class="toolbar"><button class="btn secondary" id="opsSuggest" type="button">Buscar productos en Facturas</button><span class="form-help" id="opsSuggestStatus" role="status"></span></div>
+            <div id="opsSuggestions" class="table-wrap" hidden></div>
+            <form id="opsProduct" class="field-grid">
+              <div class="form-field"><label for="opsCode">Código de producto</label><input id="opsCode" name="code" list="opsCatalog" required maxlength="80"></div>
+              <div class="form-field"><label for="opsStock">Kilos físicos utilizables</label><input id="opsStock" name="stock" type="number" min="0" max="1000000" step="0.001" required></div>
+              <div class="form-field"><label for="opsTotal">Venta total prevista (kg)</label><input id="opsTotal" name="total" type="number" min="0" max="1000000" step="0.001" value="0" required><p class="form-help" id="opsReference">Consulta Facturas para obtener una referencia.</p><button class="btn secondary small" id="opsFindReference" type="button">Consultar Facturas</button></div>
+              <div class="form-field"><label for="opsWalkIn">Mostrador adicional a los compromisos (kg)</label><input id="opsWalkIn" name="walkIn" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
+              <div class="form-field"><label for="opsIncoming">Kilos en camino que llegan a tiempo</label><input id="opsIncoming" name="incoming" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
+              <div class="toolbar"><button class="btn primary" type="submit">Guardar revisión del producto</button></div>
+            </form>
+            <p class="form-help">El cálculo toma el mayor entre la venta total prevista y los pedidos confirmados más el mostrador adicional. Después resta la existencia física y lo que llega a tiempo. Verifica las recolecciones tempranas contra la disponibilidad.</p>
+          </div>
+          <div class="table-wrap" id="opsLines"></div>
+          <div class="panel-body">
+            <form id="opsReview" class="field-grid">
+              <div class="form-field"><label for="opsReviewer">Jefe de piso que autoriza</label><input id="opsReviewer" name="reviewer" required maxlength="100"></div>
+              <div class="toolbar"><button class="btn primary" id="opsApprove" type="submit">Autorizar pedido</button><button class="btn secondary" id="opsExport" type="button" disabled>Descargar pedido autorizado</button></div>
+            </form>
+          </div>
+        </article>
       </section>
       <footer class="workspace-footer"><span>Granjita · Planeación de sucursales</span><span id="saveStatus" role="status">Preparando información…</span></footer>
     </main>
@@ -126,6 +175,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=notas-horas-2"></script>
+<script type="module" src="./src/app.mjs?v=operaciones-1"></script>
 </body>
 </html>
