@@ -444,6 +444,9 @@ textarea { min-height: 90px; resize: vertical; }
 #opsProductDetails summary { cursor: pointer; font-weight: 600; }
 #opsProductDetails form, #opsReview { margin-top: 16px; }
 #opsFinalLines { margin-top: 10px; }
+#opsHourlyEvidence { margin-top: 18px; }
+.cedis-route { margin-top: 14px; }
+.cedis-route h3 { margin-top: 14px; }
 .ops-print { display: none; }
 
 @media print {
@@ -499,5 +502,7 @@ textarea { min-height: 90px; resize: vertical; }
   .ops-print p { color: #253d4d; margin: 4pt 0; }
   .ops-print tr { break-inside: avoid; }
   .ops-print .data-table td, .ops-print .data-table th { padding: 4pt 6pt; }
+  #view-cedis > .panel:first-child { display: none; }
+  .cedis-route { break-inside: auto; }
   @page { size: A4 landscape; margin: 12mm; }
 }

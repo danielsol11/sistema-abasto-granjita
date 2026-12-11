@@ -80,7 +80,8 @@ export function forecastDates(days, calendar, branch, date) {
   const seasonal = observed.filter(day => day.slice(0,4) < date.slice(0,4) && day.slice(5,7) === date.slice(5,7)
     && weekday(day) === weekday(date)).slice(0,10);
   const calendarDay = observed.filter(day => day.slice(8) === date.slice(8)).slice(0,8);
-  return {weekly,recent,seasonal,calendarDay,all:[...new Set([...weekly,...recent,...seasonal,...calendarDay])]};
+  const anniversary = observed.filter(day => day.slice(5) === date.slice(5)).slice(0,5);
+  return {weekly,recent,seasonal,calendarDay,anniversary,all:[...new Set([...weekly,...recent,...seasonal,...calendarDay,...anniversary])]};
 }
 
 export function summarizeOrderDay(records) {
@@ -121,9 +122,10 @@ export function forecastOrder(dates, summaries) {
     if (!(weekly.kg > 0)) return [];
     const seasonal = measure(dates.seasonal,code,4);
     const calendarDay = measure(dates.calendarDay,code,3);
+    const anniversary = measure(dates.anniversary ?? [],code,1);
     const uplift = seasonal.years >= 2 && seasonal.kg > weekly.kg
       ? Math.min(0.25,(seasonal.kg/weekly.kg-1)/2) : 0;
-    return [{code,name,weekly,seasonal,calendarDay,uplift,kg:rounded(weekly.kg*(1+uplift))}];
+    return [{code,name,weekly,seasonal,calendarDay,anniversary,uplift,kg:rounded(weekly.kg*(1+uplift))}];
   }).sort((a,b) => b.kg-a.kg || a.name.localeCompare(b.name,'es')).slice(0,20);
   const weekdays = Array.from({length:7},(_,day) => {
     const values = dates.recent.filter(date => weekday(date) === day).flatMap(date => {
@@ -132,7 +134,12 @@ export function forecastOrder(dates, summaries) {
     });
     return {day,count:values.length,kg:values.length >= 2 ? rounded(median(values)) : null};
   });
-  return {lines,weekdays};
+  const comparisons = [['Mismo día semanal',dates.weekly],['Mismo día del mes',dates.calendarDay],['Misma fecha en otros años',dates.anniversary ?? []]]
+    .flatMap(([label,group])=>group.flatMap(date=>{
+      const day = byDate.get(date);
+      return day && day.rows > day.missing ? [{label,date,kg:rounded(day.total),partial:day.missing>0}] : [];
+    }));
+  return {lines,weekdays,comparisons};
 }
 
 export function orderLines(order) {
@@ -165,5 +172,54 @@ export function orderLines(order) {
 }
 
 export function isCurrentApproval(order) {
-  return order.approval?.reviewedRevision === order.revision;
+  return !!order.approval && order.approval.reviewedRevision === order.revision;
+}
+
+export function compareInvoiceMonths(dates, branch, month, years) {
+  const periods = new Set(years.map(year => `${year}-${month}`));
+  return [...new Set(dates.filter(day => day.branch === branch && periods.has(day.date.slice(0,7))).map(day => day.date))].sort();
+}
+
+export function consolidateShipments(orders) {
+  const byBranch = ['001','003','002'].map(branch => {
+    const order = orders[branch];
+    const approved = isCurrentApproval(order ?? {});
+    return {branch,status:approved?'Autorizado':order?.approval?'Cambios por revisar':order?'En borrador':'Sin pedido',
+      lines:approved ? order.approval.lines.filter(line => line.kg > 0) : []};
+  });
+  const mexico = new Map();
+  for (const branch of byBranch.slice(0,2)) {
+    for (const line of branch.lines) {
+      const current = mexico.get(line.code) ?? {code:line.code,name:line.name,'001':0,'003':0};
+      current[branch.branch] = rounded(current[branch.branch] + line.kg);
+      mexico.set(line.code,current);
+    }
+  }
+  return {byBranch,mexico:[...mexico.values()].map(line => ({...line,kg:rounded(line['001']+line['003'])}))
+    .sort((a,b) => a.name.localeCompare(b.name,'es'))};
+}
+
+export function comparableHourDates(sources, calendar, branch, date, period = 'all') {
+  const dates = sources.flatMap(source => source.coverage.days).filter(day =>
+    day.branch === branch && day.rows > day.missingHourRows && (period === 'all' || day.date.startsWith(period))
+    && (!date || day.date < date && weekday(day.date) === weekday(date))
+    && !closedOn(calendar,branch,day.date)).map(day => day.date);
+  return [...new Set(dates)].sort((a,b) => b.localeCompare(a)).slice(0,8);
+}
+
+export function accumulateOrderHours(records, profile) {
+  const wanted = new Set(profile.codes);
+  for (const row of records) {
+    if (!Number.isInteger(row.hour) || row.hour < 0 || row.hour > 23) continue;
+    profile.rows[row.hour]++;
+    if (!wanted.has(row.code) && !wanted.has('*')) continue;
+    const item = profile.products.get(row.code) ?? {code:row.code,name:row.product || row.code,
+      rows:Array(24).fill(0),kg:Array(24).fill(0),measured:Array(24).fill(0)};
+    item.rows[row.hour]++;
+    if (Number.isFinite(row.kg)) {
+      item.kg[row.hour] += row.kg;
+      item.measured[row.hour]++;
+    }
+    profile.products.set(row.code,item);
+  }
 }

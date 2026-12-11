@@ -2,7 +2,7 @@ import {BRANCHES} from './engine.mjs';
 import {loadOrder,saveOrder} from './storage.mjs?v=operaciones-1';
 import {downloadCSV} from './files.mjs';
 import {renderBars} from './charts.mjs';
-import {closedOn,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=pedidos-2';
+import {closedOn,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});
 const formatDate = new Intl.DateTimeFormat('es-MX',{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'});
@@ -31,7 +31,7 @@ function table(headers, rows, empty) {
   return `<table class="data-table"><thead><tr>${headers.map(header => `<th scope="col">${escape(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays}) {
+export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,queryNotesHours,notesVersion}) {
   const get = id => document.getElementById(id);
   const branch = get('opsBranch');
   const date = get('opsDate');
@@ -51,6 +51,9 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
   let referenceRequest = 0;
   let forecastJob = null;
   let section = null;
+  let hourlyJob = null;
+  let hourly = null;
+  let hourlyError = '';
 
   date.value = shiftDate(todayInMexico(),1);
   const selection = () => date.validity.valid ? branch.value+'|'+date.value : '';
@@ -73,13 +76,61 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
   }
 
   function evidenceTable(forecast) {
-    return table(['Producto','Mismo día semanal','Mismo mes de años anteriores','Mismo día del mes','Criterio','Venta prevista'],
+    return table(['Producto','Mismo día semanal','Mismo mes de años anteriores','Mismo día del mes','Misma fecha de otros años','Criterio','Venta prevista'],
       (forecast?.lines ?? []).map(line => [
         escape(line.name), `${kg(line.weekly.kg)} kg · ${line.weekly.count} fechas`,
         line.seasonal.kg === null ? `— · ${line.seasonal.count} fechas` : `${kg(line.seasonal.kg)} kg · ${line.seasonal.count} fechas`,
         line.calendarDay.kg === null ? `— · ${line.calendarDay.count} fechas` : `${kg(line.calendarDay.kg)} kg · ${line.calendarDay.count} fechas`,
+        Number.isFinite(line.anniversary?.kg) ? `${kg(line.anniversary.kg)} kg · ${line.anniversary.count} fechas` : '—',
         escape(evidenceText(line)),`${kg(line.kg)} kg`
       ]),'Todavía no hay productos con tres fechas comparables y kilos válidos.');
+  }
+
+  function renderHourly(target) {
+    const heading = '<h3>Horas de mayor movimiento · Notas de venta</h3>';
+    if (!hourly?.dates.length) {
+      const message = hourlyJob ? 'Consultando horas de días comparables…' : hourlyError || 'Sin fechas comparables con hora registrada para esta sucursal.';
+      target.innerHTML = heading+`<p class="form-help">${escape(message)}</p>`;
+      return;
+    }
+    const ranked = hourly.rows.map((rows,hour) => ({rows,hour})).filter(item => item.rows)
+      .sort((a,b) => b.rows-a.rows || a.hour-b.hour).slice(0,5);
+    const productRows = hourly.products.flatMap(item => {
+      const peak = Math.max(...item.rows);
+      if (!peak) return [];
+      const hour = item.rows.indexOf(peak);
+      return [[escape(item.name),hourLabel(hour),number.format(peak),item.measured[hour] ? kg(item.kg[hour]) : '—']];
+    });
+    target.innerHTML = heading+`<p class="form-help">${hourly.dates.length} fechas del mismo día de la semana, de ${escape(hourly.dates.at(-1))} a ${escape(hourly.dates[0])}. Los renglones y kilos son históricos.</p><div class="order-hour-chart"></div>`+
+      table(['Producto del pedido','Inicio de franja','Renglones','Kilos registrados'],productRows,'Sin notas con hora para los códigos incluidos en el pedido.');
+    renderBars(target.querySelector('.order-hour-chart'),ranked.map(({rows,hour})=>({label:hourLabel(hour),value:rows})),
+      {unit:'renglones con hora',format:kg,maxItems:5});
+  }
+
+  function stopHourly() {
+    hourlyJob?.controller.abort();
+    hourlyJob = null;
+    hourly = null;
+    hourlyError = '';
+  }
+
+  async function loadHourly() {
+    if (!order || key !== selection() || section === 'call-center') return;
+    const codes = sortedLines().slice(0,20).map(line=>line.code).sort();
+    const tag = JSON.stringify([key,codes,getState().calendar,notesVersion()]);
+    if (hourlyJob?.tag === tag || hourly?.tag === tag) return;
+    stopHourly();
+    const job = {tag,controller:new AbortController()};
+    hourlyJob = job;
+    renderHourly(get('opsHourlyEvidence'));
+    try {
+      const result = await queryNotesHours({branch:branch.value,date:date.value,calendar:getState().calendar,codes,signal:job.controller.signal});
+      if (hourlyJob === job) hourly = {...result,tag:JSON.stringify([key,codes,getState().calendar,notesVersion()])};
+    } catch(error) {
+      if (hourlyJob === job && error.name !== 'AbortError') hourlyError = error.message;
+    } finally {
+      if (hourlyJob === job) {hourlyJob = null; renderHourly(get('opsHourlyEvidence'));}
+    }
   }
 
   function renderForecast(lines,forecast) {
@@ -193,6 +244,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
       review.reset();
       clearReference();
       stopForecast();
+      stopHourly();
       get('opsProductDetails').open = false;
       key = null;
       order = null;
@@ -224,7 +276,10 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
         order = next;
       }
       render();
-      if (section !== 'call-center') void generateForecast();
+      if (section !== 'call-center') {
+        void generateForecast();
+        void loadHourly();
+      }
     } catch(error) {
       if (wanted === selection()) status.textContent = error.message;
     }
@@ -257,6 +312,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
     } finally {
       busy = false;
       render();
+      void loadHourly();
     }
   }
 
@@ -302,7 +358,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
     }
     const branchId = branch.value;
     const delivery = date.value;
-    const signature = JSON.stringify([current.archive?.id ?? current.meta.importedAt ?? current.sources.map(item => item.id),
+    const signature = JSON.stringify(['abasto-3',current.archive?.id ?? current.meta.importedAt ?? current.sources.map(item => item.id),
       current.calendar.filter(item => item.type === 'cierre')]);
     const info = get('opsSuggestStatus');
     if (!force && (order.forecast?.signature === signature || order.approval)) {
@@ -447,7 +503,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
   });
 
   function print() {
-    if (!order || key !== selection() || busy || forecastJob) {
+    if (!order || key !== selection() || busy || forecastJob || hourlyJob) {
       status.textContent = 'Espera a que se cargue el borrador antes de imprimir.';
       return;
     }
@@ -472,18 +528,96 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays})
       <h2>Lista para el Frío</h2>
       ${table(['Código','Producto','Kilos a surtir'],finalLines.map(line => [escape(line.code),escape(line.name),kg(line.kg)]),'Sin faltantes confirmados.')}
       <h2>Comparación con Facturas</h2>
-      <p>${forecast?.last ? 'Últimas facturas comparadas: '+escape(forecast.last)+'. ' : ''}La referencia semanal es la mediana de fechas con venta y kilos válidos. El mismo día del mes se muestra como contexto. El ajuste estacional requiere dos años con datos y se limita al 25 %.</p>
-      ${evidenceTable(forecast)}`;
+      <p>${forecast?.last ? 'Últimas facturas comparadas: '+escape(forecast.last)+'. ' : ''}La referencia semanal es la mediana de fechas con venta y kilos válidos. Las comparaciones por fecha aportan contexto. El ajuste estacional requiere dos años con datos y se limita al 25 %.</p>
+      ${evidenceTable(forecast)}
+      <h3>Fechas consultadas y kilos registrados en la sucursal</h3>
+      ${table(['Comparación','Fecha','Kilos registrados'],(forecast?.comparisons ?? []).map(item=>[
+        escape(item.label),escape(item.date),kg(item.kg)+(item.partial?' · parcial':'')]),'Sin fechas de referencia en este borrador.')}`;
     if (forecast?.weekdays.some(day => day.kg !== null)) {
       const chart = document.createElement('div');
       target.append(chart);
       renderBars(chart,forecast.weekdays.map(day => ({label:weekdays[day.day],value:day.kg,detail:`${day.count} fechas`})),
         {unit:'kg · mediana diaria de la sucursal',format:kg,maxItems:7});
     }
+    const hourSection = document.createElement('section');
+    target.append(hourSection);
+    renderHourly(hourSection);
     document.body.classList.add('ops-report-print');
     try { window.print(); }
     finally { document.body.classList.remove('ops-report-print'); }
   }
 
   return {open,print};
+}
+
+export function bindCedis() {
+  const get = id => document.getElementById(id);
+  const date = get('cedisDate');
+  const status = get('cedisStatus');
+  const target = get('cedisReport');
+  const download = get('cedisExport');
+  const names = Object.fromEntries(BRANCHES.map(branch=>[branch.id,branch.name]));
+  let sequence = 0;
+  date.value = shiftDate(todayInMexico(),1);
+
+  async function read() {
+    if (!date.validity.valid) return null;
+    const delivery = date.value;
+    const ids = ['001','003','002'];
+    const orders = await Promise.all(ids.map(branch=>loadOrder(branch+'|'+delivery)));
+    return {delivery,...consolidateShipments(Object.fromEntries(ids.map((branch,index)=>[branch,orders[index]])))};
+  }
+
+  async function open() {
+    const run = ++sequence;
+    download.disabled = true;
+    target.replaceChildren();
+    status.textContent = 'Consultando los pedidos autorizados…';
+    try {
+      const result = await read();
+      if (run !== sequence) return;
+      if (!result) {status.textContent = 'Selecciona una fecha de entrega.'; return;}
+      const approved = result.byBranch.filter(item=>item.status==='Autorizado').length;
+      const subtitle = `${approved} de 3 sucursales autorizadas${approved<3?' · Consolidado parcial':''}`;
+      status.textContent = subtitle;
+      download.disabled = !result.byBranch.some(item=>item.lines.length);
+      const list = item => `<h3>${names[item.branch]} · ${escape(item.status)}</h3>
+        ${table(['Código','Producto','Kilos'],item.lines.map(line=>[escape(line.code),escape(line.name),kg(line.kg)]),'Sin líneas autorizadas para esta sucursal.')}`;
+      target.innerHTML = `<p><strong>Entrega ${escape(result.delivery)}</strong> · ${escape(subtitle)}</p>
+        <article class="panel cedis-route"><div class="panel-body"><h2>México · Corralito y Calle 7</h2>
+        <p class="form-help">Kilos autorizados por código de producto. Total México: ${kg(sum(result.mexico,'kg'))} kg.</p>
+        ${table(['Código','Producto','Corralito (kg)','Calle 7 (kg)','Total México (kg)'],result.mexico.map(line=>
+          [escape(line.code),escape(line.name),kg(line['001']),kg(line['003']),`<strong>${kg(line.kg)}</strong>`]),'Sin productos autorizados para México.')}
+        ${result.byBranch.slice(0,2).map(list).join('')}</div></article>
+        <article class="panel cedis-route"><div class="panel-body"><h2>Calpulalpan · entrega local</h2>${list(result.byBranch[2])}</div></article>`;
+    } catch(error) {
+      if (run === sequence) status.textContent = error.message;
+    }
+  }
+
+  download.addEventListener('click',async ()=>{
+    try {
+      const result = await read();
+      if (!result || result.delivery !== date.value) return;
+      const rows = result.mexico.map(line=>({ruta:'México',codigo:line.code,producto:line.name,
+        corralito_kg:line['001'],calle7_kg:line['003'],calpulalpan_kg:'',total_ruta_kg:line.kg}));
+      rows.push(...result.byBranch[2].lines.map(line=>({ruta:'Calpulalpan',codigo:line.code,producto:line.name,
+        corralito_kg:'',calle7_kg:'',calpulalpan_kg:line.kg,total_ruta_kg:line.kg})));
+      if (!rows.length) {await open(); return;}
+      const states = Object.fromEntries(result.byBranch.map(item=>['estado_'+item.branch,item.status]));
+      downloadCSV(rows.map(line=>({fecha_entrega:result.delivery,...line,...states})),
+        `consolidado-cedis-${result.delivery}.csv`);
+    } catch(error) { status.textContent = error.message; }
+  });
+  date.addEventListener('change',()=>void open());
+  if (typeof BroadcastChannel === 'function') {
+    const updates = new BroadcastChannel('granjita-operaciones');
+    updates.addEventListener('message',event=>{
+      if (!get('view-cedis').hidden && event.data?.endsWith('|'+date.value)) void open();
+    });
+  }
+  return {open,async print() {
+    await open();
+    if (target.childElementCount) window.print();
+  }};
 }

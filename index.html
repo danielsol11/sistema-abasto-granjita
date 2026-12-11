@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=pedidos-2">
+  <link rel="stylesheet" href="./styles.css?v=abasto-3">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -30,6 +30,7 @@
       <a class="nav-item" href="#pedidos" data-view="pedidos"><span class="nav-icon" data-icon="route"></span>Pedidos</a>
       <a class="nav-item" href="#call-center" data-view="call-center"><span class="nav-icon" data-icon="clock"></span>Call center</a>
       <a class="nav-item" href="#jefes-piso" data-view="jefes-piso"><span class="nav-icon" data-icon="box"></span>Jefes de piso</a>
+      <a class="nav-item" href="#cedis" data-view="cedis"><span class="nav-icon" data-icon="route"></span>Consolidado CEDIS</a>
     </nav>
     <div class="sidebar-footer">
       <p>Con el estilo de Sistema Danny.<br>Hecho para la operación de Granjita.</p>
@@ -81,6 +82,19 @@
         <nav class="toolbar" aria-label="Fuentes de antecedentes"><a class="btn primary small" href="#antecedentes" aria-current="page">Facturas</a><a class="btn secondary small" href="#notas">Notas de venta (horas)</a></nav>
         <div class="history-intro"><div><span class="badge blue">Carga y cobertura</span><p>La memoria de ventas de Corralito, Calle 7 y Calpulalpan. Incorpora 2025, 2026 y los periodos que sigan.</p></div><a class="btn secondary small" href="#patrones">Ver análisis de ventas</a></div>
         <div class="metric-grid history-metrics" id="historyMetrics" aria-label="Contenido de los antecedentes"></div>
+        <article class="panel">
+          <div class="panel-header"><div><h2 class="panel-title">Compara el mismo mes día por día</h2><p class="panel-description">Kilos registrados en Facturas. Los días sin datos se muestran vacíos.</p></div></div>
+          <div class="panel-body">
+            <form id="invoiceCompare" class="field-grid">
+              <div class="form-field"><label for="compareBranch">Sucursal</label><select id="compareBranch"><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
+              <div class="form-field"><label for="compareMonth">Mes</label><select id="compareMonth"></select></div>
+              <div class="form-field"><label for="compareYear">Año</label><select id="compareYear" required></select></div>
+              <div class="form-field"><label for="comparePrior">Comparar con</label><select id="comparePrior" required></select></div>
+              <div class="toolbar"><button type="submit" class="btn secondary">Comparar Facturas</button><span id="compareStatus" role="status"></span></div>
+            </form>
+            <div id="invoiceCompareChart" class="chart"></div><div id="invoiceCompareTable" class="table-wrap"></div>
+          </div>
+        </article>
         <div class="grid-2">
           <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Incorporar antecedentes</h2><p class="panel-description">CSV y TSV grandes por bloques · Excel hasta 64 MB por archivo</p></div></div><div class="panel-body">
             <button type="button" class="import-dropzone" id="dropzone"><span data-icon="upload"></span><strong>Seleccionar archivos de ventas</strong><span>Agrega uno o varios archivos. Revisa las columnas antes de guardarlos.</span></button>
@@ -111,6 +125,13 @@
           <div class="panel-body">
             <div class="history-filters"><div class="form-field"><label for="notesBranch">Sucursal</label><select id="notesBranch"><option value="all">Todas</option><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div><div class="form-field"><label for="notesPeriod">Periodo</label><select id="notesPeriod"><option value="all">Todo el histórico</option></select></div></div>
             <p id="notesCoverage"></p><p id="notesPeak"></p><div id="notesHourlyDetail" hidden><h3>Horas con registros</h3><div class="history-hours" id="notesHours" aria-label="Horas registradas"></div><p class="form-help" id="notesHoursNote"></p><div class="chart" id="notesChart"></div><h3>Día de la semana y hora</h3><p class="form-help">Cantidad de renglones registrados en cada combinación.</p><div id="notesHeatmap"></div></div>
+          </div>
+        </article>
+        <article class="panel">
+          <div class="panel-header"><div><h2 class="panel-title">Movimiento por producto y hora</h2><p class="panel-description">Consulta hasta ocho fechas recientes de la sucursal y periodo seleccionados arriba.</p></div></div>
+          <div class="panel-body">
+            <form id="notesProductForm" class="field-grid"><div class="form-field"><label for="notesProduct">Código de producto</label><input id="notesProduct" list="notesCatalog" required><datalist id="notesCatalog"></datalist></div><div class="toolbar"><button type="submit" class="btn secondary">Consultar por hora</button></div></form>
+            <p id="notesProductStatus" role="status"></p><div id="notesProductChart" class="chart"></div>
           </div>
         </article>
       </section>
@@ -150,6 +171,7 @@
             <div class="toolbar"><button class="btn secondary" id="opsSuggest" type="button">Recalcular con Facturas</button><span class="form-help" id="opsSuggestStatus" role="status"></span></div>
             <div id="opsWeekdays"></div>
             <div class="table-wrap" id="opsEvidenceRows"></div>
+            <div id="opsHourlyEvidence"></div>
           </div>
         </article>
         <article class="panel" id="opsDraftPanel">
@@ -181,6 +203,14 @@
         </article>
         <article id="opsPrintReport" class="ops-print"></article>
       </section>
+      <section class="view" id="view-cedis" aria-label="Consolidado CEDIS" hidden>
+        <article class="panel"><div class="panel-body">
+          <div class="form-field"><label for="cedisDate">Fecha de entrega</label><input id="cedisDate" type="date" required></div>
+          <div class="toolbar"><button id="cedisExport" class="btn secondary" type="button" disabled>Descargar consolidado CSV</button></div>
+          <p id="cedisStatus" class="form-help" role="status"></p>
+        </div></article>
+        <div id="cedisReport"></div>
+      </section>
       <footer class="workspace-footer"><span>Granjita · Planeación de sucursales</span><span id="saveStatus" role="status">Preparando información…</span></footer>
     </main>
   </div>
@@ -191,6 +221,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=pedidos-2"></script>
+<script type="module" src="./src/app.mjs?v=abasto-3"></script>
 </body>
 </html>

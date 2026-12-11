@@ -1,7 +1,7 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
 import { inferMapping, normalizeRows, analyze } from './engine.mjs?v=notas-1';
 import { validateBackup } from './backup.mjs';
-import { summarizeOrderDay } from './operations.mjs?v=pedidos-2';
+import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
 import { getActiveArchive, beginArchiveImport, stageArchiveRecords, commitArchiveImport, abortArchiveImport, queryArchiveRecords, iterateArchiveRecords, clearActiveArchive, useNotesArchive } from './archive.mjs?v=pedidos-2';
 
@@ -361,19 +361,31 @@ export function createArchiveWorkerHandler(overrides = {}) {
         checkAbort(job.controller.signal);
         if (records.length > limit) throw new Error('La consulta supera el límite seleccionado. Filtra por sucursal, producto o fechas para analizarla completa.');
         result = services.analyze(records,payload.calendar ?? active.calendar ?? [],payload.filters || {});
-      } else if (command === 'order-days') {
-        const {dates,branch,archiveId} = payload;
-        if (!BRANCH_IDS.has(branch) || !Array.isArray(dates) || dates.length > 60 ||
+      } else if (command === 'order-days' || command === 'order-hours') {
+        const {dates,branch,archiveId,codes=[]} = payload;
+        const hourly = command === 'order-hours';
+        if (!BRANCH_IDS.has(branch) || !Array.isArray(dates) || dates.length > (hourly?8:62) ||
+          !Array.isArray(codes) || codes.length > 24 || codes.some(code => typeof code !== 'string') ||
           dates.some(date => typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) throw new Error('Selección de fechas inválida.');
         const active = await services.getActiveArchive();
-        if (!active || active.id !== archiveId) throw new Error('Cambió el histórico activo. Vuelve a consultar.');
+        if (!active || archiveId && active.id !== archiveId) throw new Error('Cambió el histórico activo. Vuelve a consultar.');
         result = [];
+        const profile = {codes,rows:Array(24).fill(0),products:new Map()};
         for (const date of new Set(dates)) {
           checkAbort(job.controller.signal);
           const rows = await services.queryArchiveRecords(active,{branch,start:date,end:date},{signal:job.controller.signal});
-          if (rows.length) result.push({date,...summarizeOrderDay(rows)});
+          if (rows.length) {
+            if (hourly) accumulateOrderHours(rows,profile);
+            if (hourly) result.push(date);
+            else {
+              const summary = summarizeOrderDay(rows);
+              if (payload.totalsOnly) delete summary.items;
+              result.push({date,...summary});
+            }
+          }
           progress({phase:'order-days',loaded:result.length,total:dates.length},true);
         }
+        if (hourly) result = {dates:result,rows:profile.rows,products:[...profile.products.values()]};
       } else if (command === 'export') result = await exportArchive(payload,job.controller.signal,progress);
       else if (command === 'clear') {
         if (importOwner !== null) throw new Error('Espera a que termine la importación o cancélala antes de cambiar el conjunto activo.');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {indexedDB} from 'fake-indexeddb';
-import {comparableInvoiceDates,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,summarizeOrderDay} from '../src/operations.mjs';
+import {comparableHourDates,comparableInvoiceDates,compareInvoiceMonths,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,summarizeOrderDay} from '../src/operations.mjs';
 import {loadOrder,saveOrder} from '../src/storage.mjs';
 
 test('elige una hora de baja actividad del día anterior por sucursal y excluye cierres', () => {
@@ -93,4 +93,24 @@ test('la propuesta conserva existencias y ajustes y suma sólo los pedidos extra
   assert.equal(line.calculated,120);
   assert.equal(line.kg,115);
   assert.equal(line.underCommitted,false);
+});
+
+test('CEDIS suma códigos iguales sólo en México y omite las revisiones vencidas', () => {
+  const order = kg => ({revision:1,approval:{reviewedRevision:1,lines:[{code:'A',name:'Producto A',kg}]}});
+  const data = {'001':order(12.1),'003':order(7.2),'002':order(5)};
+  const result=consolidateShipments(data);
+  assert.deepEqual(result.mexico,[{code:'A',name:'Producto A','001':12.1,'003':7.2,kg:19.3}]);
+  assert.equal(result.byBranch[2].lines[0].kg,5);
+  data['003'].revision=2;
+  assert.equal(consolidateShipments(data).mexico[0].kg,12.1);
+  assert.equal(consolidateShipments(data).byBranch[1].status,'Cambios por revisar');
+  assert.equal(consolidateShipments({}).byBranch[0].status,'Sin pedido');
+});
+
+test('la comparación mensual conserva las fechas exactas y las horas filtran por sucursal y día comparable', () => {
+  const days=['2025-12-05','2026-11-27','2026-12-04','2026-12-11'].map(date=>({date,branch:'001',rows:2,missingHourRows:0}));
+  assert.deepEqual(compareInvoiceMonths([...days,{...days[0],branch:'002'}],'001','12',['2025','2026']),
+    ['2025-12-05','2026-12-04','2026-12-11']);
+  const closure={branch:'001',type:'cierre',start:'2026-11-27',end:'2026-11-27'};
+  assert.deepEqual(comparableHourDates([{coverage:{days}}],[closure],'001','2026-12-11'),['2026-12-04','2025-12-05']);
 });

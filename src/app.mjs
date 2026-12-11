@@ -5,9 +5,10 @@ import {validateBackup} from './backup.mjs';
 import {renderBars,renderLines} from './charts.mjs';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
-import {createArchiveClient} from './archive-client.mjs?v=pedidos-2';
-import {bindNotesView} from './notes-view.mjs?v=operaciones-1';
-import {bindOperations} from './operations-view.mjs?v=pedidos-2';
+import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
+import {bindNotesView} from './notes-view.mjs?v=abasto-3';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=abasto-3';
+import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -34,7 +35,8 @@ const descriptors={
  notas:['ANTECEDENTES','Notas de venta (horas)','Consulta a qué horas se registran las ventas por sucursal.'],
  pedidos:['ABASTO','Pedidos','Planea el surtido por sucursal y revisa el histórico detrás del pedido.'],
  'call-center':['ABASTO','Call center','Captura pedidos y horas de recolección para alimentar el borrador de la sucursal.'],
- 'jefes-piso':['ABASTO','Jefes de piso','Confirma existencias, revisa los compromisos y autoriza el pedido para el Frío.']
+ 'jefes-piso':['ABASTO','Jefes de piso','Confirma existencias, revisa los compromisos y autoriza el pedido para el Frío.'],
+ cedis:['ABASTO','Consolidado CEDIS','Consulta los kilos autorizados para cargar las rutas de México y Calpulalpan.']
 };
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
 document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=`<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[el.dataset.icon]||icons.overview}</svg>`;});
@@ -43,10 +45,13 @@ let state=null,analysis=null,pendingImport=null,toastTimer=null,saveSequence=0,p
 let historyCache=null,historyRecords=null,historySources=null;
 const navigation=bindNavigation();
 const archiveClient=createArchiveClient();
-const notesView=bindNotesView();
+const notesView=bindNotesView({getCalendar:()=>state?.calendar || []});
+const cedisView=bindCedis();
 const operationsView=bindOperations({
  getState:()=>state,
  getNotes:notesView.sources,
+ notesVersion:notesView.version,
+ queryNotesHours:notesView.profile,
  queryInvoices:async filters=>(await archiveClient.request('query',{filters,calendar:state.calendar,limit:200000})).records,
  queryOrderDays:(payload,options)=>archiveClient.request('order-days',payload,options)
 });
@@ -81,7 +86,7 @@ function updateDatasetChrome(){
 }
 function refresh(recompute=true){
  if(!state)return;
- const f=filters(),view=currentView(),operations=orderViews.includes(view),independent=operations||['antecedentes','notas','calendario'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
+ const f=filters(),view=currentView(),operations=orderViews.includes(view),independent=operations||['antecedentes','notas','calendario','cedis'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
  $('filterError').hidden=independent||!invalid;
  if(invalid&&!independent){$('filterError').textContent='La fecha inicial debe ser igual o anterior a la fecha final.';return;}
  const d=descriptors[view];$('pageEyebrow').textContent=d[0];$('pageTitle').textContent=d[1];$('pageDescription').textContent=d[2];
@@ -89,8 +94,8 @@ function refresh(recompute=true){
  document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==`view-${operations?'operacion':view}`);
  document.querySelectorAll('[data-view]').forEach(el=>{if(el.dataset.view===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
  $('globalFilters').hidden=independent;
- $('headerImport').hidden=view==='notas';
- $('datasetNotice').hidden=view==='notas'||operations||!state.meta.demo;
+ $('headerImport').hidden=['notas','cedis'].includes(view);
+ $('datasetNotice').hidden=['notas','cedis'].includes(view)||operations||!state.meta.demo;
  $('printReport').hidden=view==='call-center';
  if(view==='notas'){
   $('dataPeriod').textContent='';
@@ -114,8 +119,77 @@ function refresh(recompute=true){
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
- if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes')renderData();else void operationsView.open({section:view});
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes'){renderData();setInvoiceComparison();}else if(view==='cedis')void cedisView.open();else void operationsView.open({section:view});
 }
+
+let comparisonState = null;
+let comparisonJob = null;
+function resetInvoiceComparison() {
+ comparisonJob?.abort();
+ comparisonJob = null;
+ $('compareStatus').textContent = '';
+ $('invoiceCompareChart').replaceChildren();
+ $('invoiceCompareTable').replaceChildren();
+}
+function setInvoiceComparison() {
+ if (comparisonState === state) return;
+ comparisonState = state;
+ resetInvoiceComparison();
+ const history = getHistory();
+ const years = history.years.map(item=>String(item.year)).sort().reverse();
+ for (const [index,id] of ['compareYear','comparePrior'].entries()) {
+  const field=$(id);
+  const previous=field.value;
+  field.replaceChildren(...years.map(year=>new Option(year,year)));
+  field.value=years.includes(previous)?previous:(years[index] ?? years[0] ?? '');
+ }
+ if (!$('compareMonth').options.length) {
+  $('compareMonth').replaceChildren(...MONTHS.map((month,index)=>new Option(month,String(index+1).padStart(2,'0'))));
+  $('compareMonth').value=history.summary.last?.slice(5,7) || '01';
+ }
+}
+
+$('invoiceCompare').addEventListener('change',resetInvoiceComparison);
+$('invoiceCompare').addEventListener('submit',async event=>{
+ event.preventDefault();
+ resetInvoiceComparison();
+ const source=state;
+ const years=[$('compareYear').value,$('comparePrior').value];
+ const month=$('compareMonth').value,branch=$('compareBranch').value;
+ const info=$('compareStatus');
+ if (years[0]===years[1]) { info.textContent='Selecciona dos años distintos.'; return; }
+ const job=new AbortController();
+ comparisonJob=job;
+ info.textContent='Consultando Facturas…';
+ try {
+  const days=source.archive?source.archive.sources.flatMap(item=>item.coverage.days):source.records;
+  const dates=compareInvoiceMonths(days,branch,month,years);
+  let result;
+  if (source.archive && dates.length) {
+   result=await archiveClient.request('order-days',{branch,archiveId:source.archive.id,dates,totalsOnly:true},{signal:job.signal});
+  } else {
+   const grouped=new Map(dates.map(date=>[date,[]]));
+   for(const row of source.records) if(row.branch===branch)grouped.get(row.date)?.push(row);
+   result=[...grouped].map(([date,rows])=>({date,...summarizeOrderDay(rows)}));
+  }
+  if (comparisonJob!==job || source!==state) return;
+  const totals=new Map(result.map(row=>[row.date,row]));
+  const count=Math.max(...years.map(year=>new Date(Date.UTC(+year,+month,0)).getUTCDate()));
+  const labels=Array.from({length:count},(_,i)=>String(i+1).padStart(2,'0'));
+  const value=(year,label)=>{const date=`${year}-${month}-${label}`,row=totals.get(date);return row&&row.rows>row.missing&&!closedOn(source.calendar,branch,date)?row.total:null;};
+  const series=years.map((year,i)=>({label:year,color:['#5798d2','#67b394'][i],values:labels.map(label=>({label,value:value(year,label)}))}));
+  renderLines($('invoiceCompareChart'),series,{unit:'kg',format:fmt});
+  const rows=labels.map(label=>{
+   const [a,b]=years.map(year=>value(year,label));
+   return [e(label),fmt(a),fmt(b),a===null||b===null?'—':fmt(a-b)];
+  });
+  $('invoiceCompareTable').innerHTML=table(['Día',years[0]+' (kg)',years[1]+' (kg)','Diferencia (kg)'],rows);
+  const partial=result.filter(row=>row.missing>0&&row.missing<row.rows&&!closedOn(source.calendar,branch,row.date)).length;
+  info.textContent=result.length?`Se excluyen cierres registrados.${partial?' Hay '+partial+' fechas con algún renglón sin kilos.':''}`:'Sin facturas para esta selección.';
+ } catch(error) {
+  if (comparisonJob===job && error.name!=='AbortError') info.textContent=error.message;
+ } finally {if(comparisonJob===job)comparisonJob=null;}
+});
 function scheduleArchiveQuery(f,key){
  archiveQueryController?.abort();archiveQueryController=new AbortController();
  const sequence=++archiveQuerySequence,datasetId=state.archive.id;
@@ -343,7 +417,12 @@ $('productTable').addEventListener('click',event=>{const button=event.target.clo
 $('exportProducts').addEventListener('click',()=>downloadCSV(productRows().map(p=>({codigo:p.code,producto:p.product,kilos:p.kg??'',importe:p.amount??'',presentaciones:p.units.join(' / '),renglones:p.rows})),'granjita_productos.csv'));
 $('exportRecords').addEventListener('click',()=>{if(state.archive){void exportArchive();return;}downloadCSV(exportedRecords(),'granjita_ventas_filtradas.csv');});
 $('downloadTemplate').addEventListener('click',()=>downloadCSV(csvTemplate(),'plantilla_ventas_granjita.csv'));
-$('printReport').addEventListener('click',()=>{if(orderViews.includes(currentView()))operationsView.print();else window.print();});
+$('printReport').addEventListener('click',()=>{
+ const view=currentView();
+ if(orderViews.includes(view))operationsView.print();
+ else if(view==='cedis')void cedisView.print();
+ else window.print();
+});
 window.addEventListener('hashchange',()=>{refresh(false);window.scrollTo({top:0,behavior:'instant'});});
 $('calendarForm').addEventListener('submit',async event=>{
  event.preventDefault();const start=$('eventStart').value,end=$('eventEnd').value;if(!parseDate(start)||!parseDate(end)){toast('Selecciona fechas válidas entre 1900 y 2199.',true);return;}if(start>end){toast('La fecha final debe ser igual o posterior a la inicial.',true);return;}
