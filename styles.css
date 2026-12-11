@@ -439,6 +439,13 @@ textarea { min-height: 90px; resize: vertical; }
 @media (max-width:800px) { .history-hours { grid-template-columns:repeat(6,minmax(0,1fr)); } }
 @media (max-width:580px) { .history-intro { align-items:flex-start; flex-direction:column; } .history-filters { grid-template-columns:1fr; } .history-hours { grid-template-columns:repeat(4,minmax(0,1fr)); } .history-path-input { flex-direction:column; } .history-year { flex-basis:100%; } }
 
+#opsWeekdays { margin: 12px 0; }
+#opsProductDetails { padding-top: 14px; }
+#opsProductDetails summary { cursor: pointer; font-weight: 600; }
+#opsProductDetails form, #opsReview { margin-top: 16px; }
+#opsFinalLines { margin-top: 10px; }
+.ops-print { display: none; }
+
 @media print {
   :root { color-scheme: light; --bg:#fff; --surface:#fff; --surface-raised:#f4f5f7; --text:#172a35; --text-secondary:#4a5b66; --text-muted:#63737e; --line:#d6dde2; --line-soft:#e1e6ea; }
   html, body { min-width: 0; background: #fff !important; color: #172a35 !important; font-size: 10pt; }
@@ -485,5 +492,12 @@ textarea { min-height: 90px; resize: vertical; }
   .coverage-item h3, .coverage-item strong { color: #253d4d; }
   .status-list li { color: #253d4d; }
   a { color: #253d4d; text-decoration: none; }
+  .ops-report-print #workspace > :not(#view-operacion),
+  .ops-report-print #view-operacion > :not(#opsPrintReport) { display: none !important; }
+  .ops-report-print #opsPrintReport { display: block; }
+  .ops-print h2 { margin-top: 14pt; margin-bottom: 5pt; break-after: avoid; }
+  .ops-print p { color: #253d4d; margin: 4pt 0; }
+  .ops-print tr { break-inside: avoid; }
+  .ops-print .data-table td, .ops-print .data-table th { padding: 4pt 6pt; }
   @page { size: A4 landscape; margin: 12mm; }
 }

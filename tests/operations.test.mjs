@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {indexedDB} from 'fake-indexeddb';
-import {comparableInvoiceDates,isCurrentApproval,orderLines,preparationSlot,productReference} from '../src/operations.mjs';
+import {comparableInvoiceDates,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,summarizeOrderDay} from '../src/operations.mjs';
 import {loadOrder,saveOrder} from '../src/storage.mjs';
 
 test('elige una hora de baja actividad del día anterior por sucursal y excluye cierres', () => {
@@ -57,4 +57,40 @@ test('el almacenamiento local evita que otra pestaña pise un pedido modificado'
   assert.equal(results.filter(result => result.status === 'fulfilled').length,1);
   assert.match(results.find(result => result.status === 'rejected').reason.message,/Otra pestaña/);
   assert.equal((await loadOrder(key)).revision,1);
+});
+
+test('propone 20 productos, compara días y aplica sólo un alza estacional con dos años de respaldo', () => {
+  const weekly = ['2026-11-13','2026-11-20','2026-11-27','2026-12-04'];
+  const seasonal = ['2024-12-13','2024-12-20','2025-12-12','2025-12-19'];
+  const monthly = ['2026-11-11','2026-10-11','2026-09-11'];
+  const day = (date,kilos) => ({date,...summarizeOrderDay(Array.from({length:21},(_,index) => ({
+    code:'p'+index,product:'Producto '+index,kg:kilos+index,
+  })))});
+  const summaries = [...weekly.map(date => day(date,100)),...seasonal.map(date => day(date,200)),...monthly.map(date => day(date,80))];
+  const dates = forecastDates(summaries.map(({date}) => ({date,branch:'001'})),[],'001','2026-12-11');
+  assert.equal(dates.seasonal.length,4);
+  assert.deepEqual(dates.calendarDay,monthly);
+  const proposal = forecastOrder({...dates,weekly},summaries);
+  assert.equal(proposal.lines.length,20);
+  assert.equal(proposal.lines[0].code,'p20');
+  assert.equal(proposal.lines[0].kg,150);
+  assert.equal(proposal.lines[0].calendarDay.kg,100);
+  assert.equal(proposal.lines[0].uplift,0.25);
+  assert.equal(forecastOrder({...dates,weekly,seasonal:seasonal.slice(0,2)},summaries).lines[0].uplift,0);
+});
+
+test('la propuesta conserva existencias y ajustes y suma sólo los pedidos extraordinarios sobre la venta habitual', () => {
+  const order = {
+    forecast:{lines:[{code:'A',name:'Producto A',kg:100},{code:'Z',name:'Producto Z',kg:90}]},
+    products:{A:{name:'Producto A',total:100,stock:20,incoming:0,walkIn:0,adjustment:-5}},
+    excluded:['Z'],
+    requests:[{code:'A',kg:30,status:'confirmado'},{code:'A',kg:40,status:'confirmado',extra:true}],
+  };
+  const [line] = orderLines(order);
+  assert.equal(orderLines(order).length,1);
+  assert.equal(line.committed,70);
+  assert.equal(line.needed,140);
+  assert.equal(line.calculated,120);
+  assert.equal(line.kg,115);
+  assert.equal(line.underCommitted,false);
 });

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_ORDER = ['engine', 'files', 'storage', 'backup', 'charts', 'history', 'navigation', 'archive-client', 'notes-view', 'operations', 'operations-view', 'app'];
-const WORKER_MODULES = ['engine', 'backup', 'csv-stream', 'archive-coverage', 'archive', 'archive-worker'];
+const WORKER_MODULES = ['engine', 'backup', 'csv-stream', 'archive-coverage', 'archive', 'operations', 'archive-worker'];
 const LOCAL_IMPORTS = new Map([...MODULE_ORDER, ...WORKER_MODULES].map(name => [`./${name}.mjs`, `__granjita_${name.replaceAll('-', '_')}`]));
 
 function inlineSource(source, tagName) {

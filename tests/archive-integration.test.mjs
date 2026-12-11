@@ -30,6 +30,12 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   const result = await request('query', { filters: { start: '2026-01-01', end: '2026-01-01' } });
   assert.equal(result.summary.kg, 3);
   assert.equal(result.records[0].hour, 0);
+  assert.deepEqual(await request('order-days', {
+    branch:'001',archiveId:active.id,dates:['2025-01-01','2026-01-01','2026-01-02'],
+  }), [
+    {date:'2025-01-01',items:[{code:'A1',name:'Ejemplo',kg:3,complete:true}],total:3,missing:0,rows:1},
+    {date:'2026-01-01',items:[{code:'A2',name:'Ejemplo',kg:3,complete:true}],total:3,missing:0,rows:1},
+  ]);
   await assert.rejects(request('query', { limit: 1 }), /límite|reduce|selección/i);
   const backup = await request('export');
   const restored = await request('restore', { file: new File([backup], 'respaldo.jsonl') });

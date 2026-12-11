@@ -13,7 +13,7 @@ export function createArchiveClient({workerFactory,notes=false}={}) {
       if(typeof globalThis.Worker!=='function')throw new Error('Este navegador no permite procesar bases grandes en segundo plano. Abre el enlace en una versión actual de Chrome o Edge.');
       const embedded=globalThis.__GRANJITA_ARCHIVE_WORKER_SOURCE__;
       if(embedded){const url=URL.createObjectURL(new Blob([embedded],{type:'text/javascript'}));worker=new Worker(url);URL.revokeObjectURL(url);}
-      else worker=new Worker(new URL('./src/archive-worker.mjs?v=notas-1',globalThis.document.baseURI),{type:'module'});
+      else worker=new Worker(new URL('./src/archive-worker.mjs?v=pedidos-2',globalThis.document.baseURI),{type:'module'});
     }
     worker.onmessage=event=>{
       const message=event.data||{},job=pending.get(message.id);

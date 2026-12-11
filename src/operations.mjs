@@ -71,18 +71,96 @@ export function comparableInvoiceDates(days, calendar, branch, deliveryDate) {
   return [...distinct].sort((a,b) => b.localeCompare(a)).slice(0,8);
 }
 
+export function forecastDates(days, calendar, branch, date) {
+  const observed = [...new Set(days.filter(day => day.branch === branch && day.date < date
+    && !closedOn(calendar,branch,day.date)).map(day => day.date))].sort((a,b) => b.localeCompare(a));
+  const weekly = observed.filter(day => weekday(day) === weekday(date)).slice(0,8);
+  const latest = observed[0];
+  const recent = latest ? observed.filter(day => day >= shiftDate(latest,-20)) : [];
+  const seasonal = observed.filter(day => day.slice(0,4) < date.slice(0,4) && day.slice(5,7) === date.slice(5,7)
+    && weekday(day) === weekday(date)).slice(0,10);
+  const calendarDay = observed.filter(day => day.slice(8) === date.slice(8)).slice(0,8);
+  return {weekly,recent,seasonal,calendarDay,all:[...new Set([...weekly,...recent,...seasonal,...calendarDay])]};
+}
+
+export function summarizeOrderDay(records) {
+  const items = new Map();
+  let missing = 0;
+  let total = 0;
+  for (const row of records) {
+    const item = items.get(row.code) ?? {code:row.code,name:row.product || row.code,kg:0,complete:true};
+    if (Number.isFinite(row.kg)) {
+      item.kg += row.kg;
+      total += row.kg;
+    } else {
+      item.complete = false;
+      missing++;
+    }
+    items.set(row.code,item);
+  }
+  return {items:[...items.values()],total,missing,rows:records.length};
+}
+
+const rounded = value => Math.round(value*1000)/1000;
+
+export function forecastOrder(dates, summaries) {
+  const byDate = new Map(summaries.map(day => [day.date,{...day,products:new Map(day.items.map(item => [item.code,item]))}]));
+  const names = new Map(dates.weekly.flatMap(date => (byDate.get(date)?.items ?? []).map(item => [item.code,item.name])));
+  const measure = (sample,code,min) => {
+    const available = sample.flatMap(date => {
+      const day = byDate.get(date);
+      if (!day) return [];
+      const item = day.products.get(code);
+      return item?.complete && item.kg >= 0 ? [{kg:item.kg,year:date.slice(0,4)}] : [];
+    });
+    return {count:available.length,years:new Set(available.map(item => item.year)).size,
+      kg:available.length >= min ? rounded(median(available.map(item => item.kg))) : null};
+  };
+  const lines = [...names].flatMap(([code,name]) => {
+    const weekly = measure(dates.weekly,code,3);
+    if (!(weekly.kg > 0)) return [];
+    const seasonal = measure(dates.seasonal,code,4);
+    const calendarDay = measure(dates.calendarDay,code,3);
+    const uplift = seasonal.years >= 2 && seasonal.kg > weekly.kg
+      ? Math.min(0.25,(seasonal.kg/weekly.kg-1)/2) : 0;
+    return [{code,name,weekly,seasonal,calendarDay,uplift,kg:rounded(weekly.kg*(1+uplift))}];
+  }).sort((a,b) => b.kg-a.kg || a.name.localeCompare(b.name,'es')).slice(0,20);
+  const weekdays = Array.from({length:7},(_,day) => {
+    const values = dates.recent.filter(date => weekday(date) === day).flatMap(date => {
+      const summary = byDate.get(date);
+      return summary && summary.missing < summary.rows && summary.total >= 0 ? [summary.total] : [];
+    });
+    return {day,count:values.length,kg:values.length >= 2 ? rounded(median(values)) : null};
+  });
+  return {lines,weekdays};
+}
+
 export function orderLines(order) {
+  const excluded = new Set(order.excluded ?? []);
   const lines = new Map(Object.entries(order.products).map(([code,product]) => [code,{code,...product,committed:0}]));
+  for (const item of order.forecast?.lines ?? []) {
+    if (!lines.has(item.code) && !excluded.has(item.code)) {
+      lines.set(item.code,{code:item.code,name:item.name,stock:null,incoming:0,total:item.kg,walkIn:0,committed:0});
+    }
+    const line = lines.get(item.code);
+    if (line) {
+      line.evidence = item;
+      if (line.followForecast) line.total = item.kg;
+    }
+  }
   for (const request of order.requests) {
     if (request.status !== 'confirmado') continue;
     const line = lines.get(request.code) ?? {code:request.code,name:request.name,stock:null,incoming:0,total:0,walkIn:0,committed:0};
     line.committed += request.kg;
+    if (request.extra) line.extra = (line.extra ?? 0) + request.kg;
     lines.set(request.code,line);
   }
   return [...lines.values()].map(line => {
-    const needed = Math.max(line.total,line.committed + line.walkIn);
-    const kg = line.stock === null ? null : Math.max(0,Math.round((needed-line.stock-line.incoming)*1000)/1000);
-    return {...line,kg};
+    const needed = Math.max(line.total + (line.extra ?? 0),line.committed + line.walkIn);
+    const calculated = line.stock === null ? null : Math.max(0,rounded(needed-line.stock-line.incoming));
+    const kg = calculated === null ? null : Math.max(0,rounded(calculated+(line.adjustment ?? 0)));
+    const committedShortfall = line.stock === null ? null : Math.max(0,rounded(line.committed-line.stock-line.incoming));
+    return {...line,needed,calculated,kg,underCommitted:kg !== null && kg < committedShortfall};
   }).sort((a,b) => a.name.localeCompare(b.name,'es'));
 }
 

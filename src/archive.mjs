@@ -414,20 +414,34 @@ export async function queryArchiveRecords(metadata, filters = {}, { limit = ARCH
     checkAbort(signal);
     await transaction(['records'], 'readonly', (tx, context) => {
       const range = IDBKeyRange.bound([storageId, compiled.start], [storageId, compiled.end]);
-      const request = tx.objectStore('records').index('storageDate').openCursor(range);
-      request.onsuccess = context.guard(() => {
-        checkAbort(signal);
-        const cursor = request.result;
-        if (!cursor) return;
+      const index = tx.objectStore('records').index('storageDate');
+      const collect = record => {
         scanned++;
-        const record = cursor.value.record;
         if (compiled.test(record)) {
           if (result.length >= limit) throw archiveError(`La selección supera ${limit.toLocaleString('es-MX')} renglones. Reduce el periodo, la sucursal o el producto. No se muestran cifras parciales.`, 'ARCHIVE_QUERY_LIMIT');
           result.push(record);
         }
-        if (scanned % 1000 === 0) progress(false);
-        cursor.continue();
-      });
+      };
+      const scan = () => {
+        const request = index.openCursor(range);
+        request.onsuccess = context.guard(() => {
+          checkAbort(signal);
+          const cursor = request.result;
+          if (!cursor) return;
+          collect(cursor.value.record);
+          if (scanned % 1000 === 0) progress(false);
+          cursor.continue();
+        });
+      };
+      if (compiled.start === compiled.end) {
+        const size = 20_000;
+        const batch = index.getAll(range,size);
+        batch.onsuccess = context.guard(() => {
+          checkAbort(signal);
+          if (batch.result.length === size) { scan(); return; }
+          for (const {record} of batch.result) collect(record);
+        });
+      } else scan();
     }, { signal });
     completedSources++;
     progress(false);

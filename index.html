@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=pedidos-2">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -27,7 +27,9 @@
       <a class="nav-item" href="#calendario" data-view="calendario"><span class="nav-icon" data-icon="calendar"></span>Calendario operativo</a>
       <a class="nav-item" href="#antecedentes" data-view="antecedentes"><span class="nav-icon" data-icon="database"></span>Antecedentes<span class="nav-count" id="sourceCount">Demo</span></a>
       <div class="nav-group-label">ABASTO</div>
-      <a class="nav-item" href="#operacion" data-view="operacion"><span class="nav-icon" data-icon="route"></span>Operaciones y pedidos</a>
+      <a class="nav-item" href="#pedidos" data-view="pedidos"><span class="nav-icon" data-icon="route"></span>Pedidos</a>
+      <a class="nav-item" href="#call-center" data-view="call-center"><span class="nav-icon" data-icon="clock"></span>Call center</a>
+      <a class="nav-item" href="#jefes-piso" data-view="jefes-piso"><span class="nav-icon" data-icon="box"></span>Jefes de piso</a>
     </nav>
     <div class="sidebar-footer">
       <p>Con el estilo de Sistema Danny.<br>Hecho para la operación de Granjita.</p>
@@ -121,10 +123,10 @@
             <div><span class="form-label">Ventana operativa para el Frío</span><strong id="opsWindow">—</strong><p class="form-help">La salida de las unidades depende de la preparación y la documentación.</p></div>
           </div>
         </article>
-        <p class="form-help">Los borradores y pedidos del call center se guardan en este navegador. El pedido autorizado se descarga para compartirlo con el Frío.</p>
+        <p class="form-help no-print" id="opsLocalHelp">El borrador se guarda en este navegador y se comparte entre los apartados de Abasto.</p>
         <p id="opsStatus" class="form-help" role="status"></p>
         <datalist id="opsCatalog"></datalist>
-        <article class="panel">
+        <article class="panel" id="opsCallPanel">
           <div class="panel-header"><div><h2 class="panel-title">Pedidos del call center</h2><p class="panel-description">Captura la recolección y deja el seguimiento para el siguiente turno. Los pedidos confirmados actualizan el borrador.</p></div></div>
           <div class="panel-body">
             <form id="opsRequest" class="field-grid">
@@ -135,34 +137,49 @@
               <div class="form-field"><label for="opsRequestStatus">Estado del cliente</label><select id="opsRequestStatus" name="status"><option value="pendiente">Pendiente de confirmar</option><option value="confirmado">Confirmado</option><option value="cancelado">Cancelado</option></select></div>
               <div class="form-field"><label for="opsHandoff">Pendiente para el siguiente turno</label><input id="opsHandoff" name="handoff" maxlength="240"></div>
               <label class="toggle"><input name="account" type="checkbox">Cuenta enviada al cliente</label>
+              <label class="toggle"><input name="extra" type="checkbox">Pedido extraordinario, adicional a la venta habitual</label>
               <div class="toolbar"><button class="btn primary" type="submit" id="opsSaveRequest">Guardar pedido del cliente</button><button class="btn secondary" type="button" id="opsStopEdit" hidden>Cancelar edición</button></div>
             </form>
           </div>
           <div class="table-wrap" id="opsRequests"></div>
         </article>
-        <article class="panel">
-          <div class="panel-header"><div><h2 class="panel-title">Borrador para el Frío</h2><p class="panel-description">Jefe de piso · confirma los kilos físicos y revisa el faltante.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
+        <article class="panel" id="opsForecastPanel">
+          <div class="panel-header"><div><h2 class="panel-title">Propuesta para la fecha seleccionada</h2><p class="panel-description">Facturas aporta la venta habitual. Los pedidos confirmados de clientes se incorporan a la misma propuesta.</p></div></div>
           <div class="panel-body">
-            <div class="toolbar"><button class="btn secondary" id="opsSuggest" type="button">Buscar productos en Facturas</button><span class="form-help" id="opsSuggestStatus" role="status"></span></div>
-            <div id="opsSuggestions" class="table-wrap" hidden></div>
+            <div id="opsTotals" class="metric-grid"></div>
+            <div class="toolbar"><button class="btn secondary" id="opsSuggest" type="button">Recalcular con Facturas</button><span class="form-help" id="opsSuggestStatus" role="status"></span></div>
+            <div id="opsWeekdays"></div>
+            <div class="table-wrap" id="opsEvidenceRows"></div>
+          </div>
+        </article>
+        <article class="panel" id="opsDraftPanel">
+          <div class="panel-header"><div><h2 class="panel-title" id="opsDraftTitle">Pedido editable</h2><p class="panel-description">Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
+          <div class="table-wrap" id="opsLines"></div>
+          <details class="panel-body" id="opsProductDetails">
+            <summary>Editar o agregar producto</summary>
             <form id="opsProduct" class="field-grid">
               <div class="form-field"><label for="opsCode">Código de producto</label><input id="opsCode" name="code" list="opsCatalog" required maxlength="80"></div>
-              <div class="form-field"><label for="opsStock">Kilos físicos utilizables</label><input id="opsStock" name="stock" type="number" min="0" max="1000000" step="0.001" required></div>
+              <div class="form-field"><label for="opsStock">Kilos físicos utilizables</label><input id="opsStock" name="stock" type="number" min="0" max="1000000" step="0.001" placeholder="Por verificar"></div>
               <div class="form-field"><label for="opsTotal">Venta total prevista (kg)</label><input id="opsTotal" name="total" type="number" min="0" max="1000000" step="0.001" value="0" required><p class="form-help" id="opsReference">Consulta Facturas para obtener una referencia.</p><button class="btn secondary small" id="opsFindReference" type="button">Consultar Facturas</button></div>
               <div class="form-field"><label for="opsWalkIn">Mostrador adicional a los compromisos (kg)</label><input id="opsWalkIn" name="walkIn" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
               <div class="form-field"><label for="opsIncoming">Kilos en camino que llegan a tiempo</label><input id="opsIncoming" name="incoming" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
+              <div class="form-field"><label for="opsAdjustment">Ajuste manual de surtido (± kg)</label><input id="opsAdjustment" name="adjustment" type="number" min="-1000000" max="1000000" step="0.001" value="0" required></div>
+              <div class="form-field"><label for="opsReason">Motivo de ajuste u observaciones</label><input id="opsReason" name="reason" maxlength="180"></div>
               <div class="toolbar"><button class="btn primary" type="submit">Guardar revisión del producto</button></div>
             </form>
-            <p class="form-help">El cálculo toma el mayor entre la venta total prevista y los pedidos confirmados más el mostrador adicional. Después resta la existencia física y lo que llega a tiempo. Verifica las recolecciones tempranas contra la disponibilidad.</p>
-          </div>
-          <div class="table-wrap" id="opsLines"></div>
-          <div class="panel-body">
+            <p class="form-help">El mínimo cubre la venta habitual más los pedidos extraordinarios o los compromisos confirmados más el mostrador adicional, lo que sea mayor. El faltante descuenta la existencia y lo que llega a tiempo.</p>
+          </details>
+          <div class="panel-body" id="opsReviewPanel">
+            <h3>Lista para el Frío</h3>
+            <p id="opsPending" class="form-help"></p>
+            <div id="opsFinalLines" class="table-wrap"></div>
             <form id="opsReview" class="field-grid">
               <div class="form-field"><label for="opsReviewer">Jefe de piso que autoriza</label><input id="opsReviewer" name="reviewer" required maxlength="100"></div>
               <div class="toolbar"><button class="btn primary" id="opsApprove" type="submit">Autorizar pedido</button><button class="btn secondary" id="opsExport" type="button" disabled>Descargar pedido autorizado</button></div>
             </form>
           </div>
         </article>
+        <article id="opsPrintReport" class="ops-print"></article>
       </section>
       <footer class="workspace-footer"><span>Granjita · Planeación de sucursales</span><span id="saveStatus" role="status">Preparando información…</span></footer>
     </main>
@@ -174,6 +191,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=operaciones-1"></script>
+<script type="module" src="./src/app.mjs?v=pedidos-2"></script>
 </body>
 </html>
