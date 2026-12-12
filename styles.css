@@ -165,6 +165,21 @@ textarea { min-height: 90px; resize: vertical; }
 .chart-svg { width: 100%; height: auto; display: block; min-width: 390px; overflow: visible; }
 .chart-svg.chart-bars { min-width: 410px; }
 .chart-svg.chart-lines { min-width: 470px; }
+.chart-svg.chart-pareto { min-width: 660px; }
+.pareto-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .7rem; margin: 0 0 1rem; color: var(--text-secondary); font-size: .875rem; }
+.pareto-summary strong { color: var(--text); font-size: 1.15rem; }
+.pareto-controls { margin-bottom: .5rem; }
+.pareto-controls .form-help { margin: 0; }
+.pareto-target { fill: #e5b65e; font-size: 13px; font-weight: 700; }
+#paretoDetails { margin-top: .85rem; }
+#paretoDetails summary { cursor: pointer; color: var(--text-secondary); }
+#paretoDetails .table-wrap { margin-top: .5rem; }
+[data-chart-mark] { cursor: help; }
+.chart-svg [data-chart-active] { fill: rgba(166,204,245,.12); stroke: rgba(166,204,245,.38); stroke-width: 1; }
+.heatmap-table [data-chart-active] { outline: 2px solid #a9c9ed; outline-offset: -2px; }
+.chart-tooltip { position: fixed; z-index: 60; pointer-events: none; display: grid; gap: .25rem; max-width: min(300px,calc(100vw - 16px)); padding: .7rem .8rem; border: 1px solid #637389; border-radius: .45rem; background: #171d26; color: #e9f1fb; font-size: .8rem; line-height: 1.35; box-shadow: 0 .5rem 1.3rem #0006; }
+.chart-tooltip[hidden] { display: none; }
+.chart-tooltip strong { color: #fff; }
 .chart-svg text { font-family: Inter,"Segoe UI",Arial,sans-serif; }
 .chart-svg .axis-text { fill: #a8a8b4; font-size: 13px; }
 .chart-svg .category-text { fill: #c6c6d0; font-size: 14px; }
@@ -450,6 +465,7 @@ textarea { min-height: 90px; resize: vertical; }
 .ops-print { display: none; }
 
 @media print {
+  .chart-tooltip { display: none !important; }
   :root { color-scheme: light; --bg:#fff; --surface:#fff; --surface-raised:#f4f5f7; --text:#172a35; --text-secondary:#4a5b66; --text-muted:#63737e; --line:#d6dde2; --line-soft:#e1e6ea; }
   html, body { min-width: 0; background: #fff !important; color: #172a35 !important; font-size: 10pt; }
   .sidebar, .sidebar-overlay, .topbar, .filters, .heading-actions, .notice-actions,

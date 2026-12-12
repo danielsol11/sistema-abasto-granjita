@@ -45,7 +45,7 @@ function truncate(value, length = 28) {
 function chartFigure(title, description, width, height, className) {
   const figure = html('figure', 'chart-frame');
   const id = `granjita-chart-${++sequence}`;
-  const svg = node('svg', { viewBox: `0 0 ${width} ${height}`, class: `chart-svg ${className}`, role: 'img', 'aria-labelledby': `${id}-title ${id}-desc` });
+  const svg = node('svg', { viewBox: `0 0 ${width} ${height}`, class: `chart-svg ${className}`, role: 'group', 'aria-labelledby': `${id}-title ${id}-desc` });
   svg.append(node('title', { id: `${id}-title` }, title), node('desc', { id: `${id}-desc` }, description));
   figure.append(svg);
   return { figure, svg };
@@ -81,6 +81,83 @@ function ticksFor(min, max, count = 5) {
   return result;
 }
 function addTooltip(shape, text) { shape.append(node('title', {}, text)); return shape; }
+
+function interactiveMarks(figure) {
+  const tooltip=html('div','chart-tooltip');
+  tooltip.setAttribute('role','tooltip');
+  tooltip.hidden=true;
+  figure.append(tooltip);
+  const marks=[];
+  const details=new WeakMap();
+  let current=null;
+  let pinned=false;
+  let keyboard=false;
+  const markOf=target=>target?.closest?.('[data-chart-mark]');
+
+  function position(mark,event) {
+    const rect=mark.getBoundingClientRect();
+    const left=event?.clientX ?? (rect.left+rect.right)/2;
+    const top=event?.clientY ?? (rect.top+rect.bottom)/2;
+    const x=Math.max(8,Math.min(left+14,window.innerWidth-tooltip.offsetWidth-8));
+    const y=top+14+tooltip.offsetHeight<=window.innerHeight-8?top+14:Math.max(8,top-tooltip.offsetHeight-12);
+    tooltip.style.left=x+'px';
+    tooltip.style.top=y+'px';
+  }
+
+  function hide() {
+    current?.removeAttribute('data-chart-active');
+    current=null;
+    pinned=false;
+    keyboard=false;
+    tooltip.hidden=true;
+  }
+
+  function show(mark,event,focused=false) {
+    if (!details.has(mark)) return;
+    if (current!==mark) {
+      current?.removeAttribute('data-chart-active');
+      current=mark;
+      const [title,...lines]=details.get(mark);
+      tooltip.replaceChildren(html('strong','',title),...lines.map(line=>html('span','',line)));
+      mark.setAttribute('data-chart-active','');
+    }
+    keyboard=focused;
+    tooltip.hidden=false;
+    position(mark,event);
+  }
+
+  figure.addEventListener('pointerover',event=>{if(!pinned&&!keyboard)show(markOf(event.target),event);});
+  figure.addEventListener('pointermove',event=>{if(!pinned&&!keyboard&&current&&markOf(event.target)===current)position(current,event);});
+  figure.addEventListener('pointerout',event=>{if(!pinned&&!keyboard&&markOf(event.target)===current&&markOf(event.relatedTarget)!==current)hide();});
+  figure.addEventListener('focusin',event=>{pinned=false;show(markOf(event.target),null,true);});
+  figure.addEventListener('focusout',event=>{if(markOf(event.target)===current)hide();});
+  figure.addEventListener('click',event=>{
+    const mark=markOf(event.target);
+    if(!mark)return;
+    if(pinned&&current===mark){hide();return;}
+    show(mark,event);
+    pinned=true;
+  });
+  figure.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){hide();return;}
+    const offset={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[event.key];
+    const index=marks.indexOf(markOf(event.target));
+    if(!offset||index<0)return;
+    event.preventDefault();
+    const next=marks[(index+offset+marks.length)%marks.length];
+    marks[index].setAttribute('tabindex','-1');
+    next.setAttribute('tabindex','0');
+    next.focus();
+  });
+  return (mark,title,lines)=>{
+    details.set(mark,[String(title),...lines.filter(Boolean).map(String)]);
+    mark.setAttribute('data-chart-mark','');
+    mark.setAttribute('tabindex',marks.length?'-1':'0');
+    mark.setAttribute('aria-label',details.get(mark).join('. '));
+    marks.push(mark);
+    return mark;
+  };
+}
 function addLegend(figure, series) {
   const legend = html('div', 'legend');
   series.forEach((item, index) => {
@@ -107,6 +184,7 @@ export function renderBars(element, items = [], options = {}) {
   const height = horizontal ? Math.max(220, 66 + data.length * 43) : 330;
   const title = opts.title || `Comparación${opts.unit ? ` en ${opts.unit}` : ''}`;
   const { figure, svg } = chartFigure(title, `${data.length} categorías. Los valores ausentes se indican como sin dato.`, width, height, 'chart-bars');
+  const mark=interactiveMarks(figure);
 
   if (horizontal) {
     const left = 205, top = 24, right = 100, bottom = 37;
@@ -129,11 +207,12 @@ export function renderBars(element, items = [], options = {}) {
       }
       const px = x(item.value);
       const bar = node('rect', { x:Math.min(zero,px), y:y-11, width:Math.abs(px-zero), height:24, rx:4, fill:colorOf(item.color), opacity:.94 });
-      addTooltip(bar, `${String(item.label ?? 'Sin nombre')}: ${formatValue(item.value,opts)}${item.detail ? `. ${item.detail}` : ''}`);
       svg.append(bar);
       const label = node('text', { x:item.value<0?px-8:px+8,y:y+6,'text-anchor':item.value<0?'end':'start',class:'value-text' }, formatNumber(item.value, opts.format));
       if (item.value < 0 && px - 8 < left + 48) { label.setAttribute('x', zero + 8); label.setAttribute('text-anchor','start'); }
       svg.append(label);
+      svg.append(mark(node('rect',{x:left-3,y:y-15,width:plotWidth+6,height:32,fill:'transparent'}),
+        item.label??'Sin nombre',[formatValue(item.value,opts),item.detail]));
     });
   } else {
     const left = 66, right = 18, top = 25, bottom = 68;
@@ -152,8 +231,10 @@ export function renderBars(element, items = [], options = {}) {
       if (!finite(item.value)) return;
       const py=y(item.value),zero=y(0);
       const bar=node('rect',{x:cx-barWidth/2,y:Math.min(py,zero),width:barWidth,height:Math.abs(py-zero),rx:3,fill:colorOf(item.color),opacity:.94});
-      svg.append(addTooltip(bar,`${item.label}: ${formatValue(item.value,opts)}${item.detail?`. ${item.detail}`:''}`));
+      svg.append(bar);
       svg.append(node('text',{x:cx,y:item.value>=0?py-9:py+18,'text-anchor':'middle',class:'value-text'},shortNumber(item.value)));
+      svg.append(mark(node('rect',{x:cx-step/2+1,y:top,width:step-2,height:plotHeight,fill:'transparent'}),
+        item.label??'Sin nombre',[formatValue(item.value,opts),item.detail]));
     });
   }
   figure.append(accessibleTable(['Categoría', opts.unit || 'Valor'], data.map(item=>[String(item.label??'Sin nombre'),formatValue(item.value,opts)])));
@@ -175,6 +256,7 @@ export function renderLines(element, series = [], options = {}) {
   const x=index=>left+(labels.length===1?(width-left-right)/2:index/(labels.length-1)*(width-left-right));
   const y=value=>top+(high-value)/(high-low)*(height-top-bottom);
   const {figure,svg}=chartFigure(opts.title||`Evolución${opts.unit?` en ${opts.unit}`:''}`,`${data.length} series y ${labels.length} periodos. Las interrupciones representan valores no disponibles.`,width,height,'chart-lines');
+  const mark=interactiveMarks(figure);
   ticks.forEach(value=>{
     const py=y(value);
     svg.append(node('line',{x1:left,y1:py,x2:width-right,y2:py,class:value===0?'chart-baseline':'chart-gridline'}));
@@ -199,14 +281,92 @@ export function renderLines(element, series = [], options = {}) {
       if(segment.length>1)svg.append(node('polyline',{points:segment.map(point=>`${point[0]},${point[1]}`).join(' '),fill:'none',stroke:color,'stroke-width':2.7,'stroke-linejoin':'round','stroke-linecap':'round'}));
       segment.forEach(([px,py,value,label])=>{
         const dot=node('circle',{cx:px,cy:py,r:labels.length>60?2.4:3.7,fill:color,stroke:'#26262A','stroke-width':1.5});
-        svg.append(addTooltip(dot,`${item.label??`Serie ${seriesIndex+1}`} · ${label}: ${formatValue(value,opts)}`));
-        const hit=node('circle',{cx:px,cy:py,r:9,fill:'transparent'});
-        svg.append(addTooltip(hit,`${item.label??`Serie ${seriesIndex+1}`} · ${label}: ${formatValue(value,opts)}`));
+        svg.append(dot);
       });
     });
   });
+  const step=labels.length===1?width-left-right:(width-left-right)/(labels.length-1);
+  labels.forEach((label,index)=>{
+    const from=Math.max(left,x(index)-step/2),to=Math.min(width-right,x(index)+step/2);
+    svg.append(mark(node('rect',{x:from,y:top,width:to-from,height:height-top-bottom,fill:'transparent'}),
+      label,data.map((item,i)=>`${item.label??`Serie ${i+1}`} · ${formatValue(maps[i].get(label),opts)}`)));
+  });
   addLegend(figure,data);
   figure.append(accessibleTable(['Periodo',...data.map((item,index)=>String(item.label??`Serie ${index+1}`))],labels.map(label=>[label,...maps.map(map=>formatValue(map.get(label),opts))])));
+  target.replaceChildren(figure);
+  return figure;
+}
+
+export function productPareto(products, metric, threshold=.8) {
+  const items=products.filter(item=>finite(item[metric])&&item[metric]>0)
+    .sort((a,b)=>b[metric]-a[metric]||String(a.code).localeCompare(String(b.code),'es'));
+  const total=items.reduce((sum,item)=>sum+item[metric],0);
+  let running=0;
+  const entries=items.map((item,index)=>{
+    const value=item[metric];
+    running+=value;
+    return {...item,value,rank:index+1,share:value/total,cumulative:running/total};
+  });
+  const cutoff=entries.find(item=>item.cumulative+1e-12>=threshold) ?? null;
+  return {entries,total,cutoff,excluded:products.length-items.length,threshold};
+}
+
+export function renderPareto(element, model, {offset=0,pageSize=15,unit='kg',format}={}) {
+  const target=targetOf(element);
+  const data=model.entries.slice(offset,offset+pageSize);
+  if (!data.length) return empty(target,'El Pareto requiere productos con venta positiva en la medida seleccionada.');
+  const width=Math.max(720,124+data.length*61),height=367,left=68,right=64,top=31,bottom=100;
+  const plotHeight=height-top-bottom;
+  const ticks=ticksFor(0,model.entries[0].value);
+  const max=ticks.at(-1);
+  const volumeY=value=>top+(1-value/max)*plotHeight;
+  const shareY=value=>top+(1-value)*plotHeight;
+  const step=(width-left-right)/data.length;
+  const x=index=>left+step*(index+.5);
+  const plotRight=width-right;
+  const base=height-bottom;
+  const cutoffRank=model.cutoff?.rank ?? Infinity;
+  const chartOptions={unit,format};
+  const pct=new Intl.NumberFormat('es-MX',{style:'percent',maximumFractionDigits:1}).format;
+  const {figure,svg}=chartFigure('Pareto de ventas por producto','Barras de venta y línea de porcentaje acumulado. El acumulado usa todos los productos con venta positiva.',width,height,'chart-pareto');
+  const mark=interactiveMarks(figure);
+  ticks.forEach(value=>{
+    const y=volumeY(value);
+    svg.append(node('line',{x1:left,y1:y,x2:plotRight,y2:y,class:value===0?'chart-baseline':'chart-gridline'}),
+      node('text',{x:left-10,y:y+4,'text-anchor':'end',class:'axis-text'},shortNumber(value)));
+  });
+  for (const share of [0,.25,.5,.75,1]) {
+    svg.append(node('text',{x:plotRight+9,y:shareY(share)+4,class:'axis-text'},pct(share)));
+  }
+  svg.append(node('text',{x:left,y:16,class:'axis-text'},unit),
+    node('text',{x:plotRight,y:16,class:'axis-text','text-anchor':'end'},'% acumulado'));
+  const band=Math.min(52,step*.73);
+  data.forEach((item,index)=>{
+    const cx=x(index), y=volumeY(item.value);
+    const color=item.rank===cutoffRank?'#e5b65e':item.rank<cutoffRank?'#77acce':'#46576a';
+    svg.append(node('rect',{x:cx-band/2,y,width:band,height:base-y,rx:3,fill:color}));
+    svg.append(node('text',{x:cx+2,y:base+17,transform:`rotate(-43 ${cx+2} ${base+17})`,'text-anchor':'end',class:'axis-text'},truncate(item.product,17)));
+  });
+  const targetY=shareY(model.threshold);
+  svg.append(node('line',{x1:left,y1:targetY,x2:plotRight,y2:targetY,stroke:'#e5b65e','stroke-width':1.4,'stroke-dasharray':'6 5'}),
+    node('text',{x:plotRight+9,y:targetY-8,class:'pareto-target'},pct(model.threshold)));
+  const points=[[left,shareY(offset?model.entries[offset-1].cumulative:0)],...data.map((item,index)=>[x(index),shareY(item.cumulative)])];
+  svg.append(node('polyline',{points:points.map(point=>point.join(',')).join(' '),fill:'none',stroke:'#44d4db','stroke-width':3,'stroke-linejoin':'round'}));
+  data.forEach((item,index)=>{
+    const cx=x(index);
+    svg.append(node('circle',{cx,cy:shareY(item.cumulative),r:item.rank===cutoffRank?5.5:3.8,fill:'#44d4db',stroke:'#1c252a','stroke-width':1.25}));
+    svg.append(mark(node('rect',{x:cx-step/2+1,y:top,width:step-2,height:plotHeight,fill:'transparent'}),
+      `#${item.rank} · ${item.product}`,[
+        `Código: ${item.code}`,`Venta: ${formatValue(item.value,chartOptions)}`,
+        `Participación: ${pct(item.share)}`,`Acumulado: ${pct(item.cumulative)}`,
+        item.rank===cutoffRank?`Con este producto se alcanza el ${pct(model.threshold)}`:null,
+        finite(item.rows)?`${formatNumber(item.rows)} renglones registrados`:null,
+      ]));
+  });
+  addLegend(figure,[{label:'Venta del producto',color:'#77acce'},{label:'Porcentaje acumulado',color:'#44d4db'},
+    {label:'Meta del 80 %',color:'#e5b65e'}]);
+  figure.append(accessibleTable(['Producto','Código',unit,'Participación','Acumulado'],
+    data.map(item=>[item.product,item.code,formatValue(item.value,chartOptions),pct(item.share),pct(item.cumulative)])));
   target.replaceChildren(figure);
   return figure;
 }
@@ -227,6 +387,8 @@ export function renderHeatmap(element,cells=[],options={}){
   const max=Math.max(...amounts.map(Math.abs),1);
   const map=new Map(valid.map(cell=>[`${cell.day}:${cell.hour}`,cell]));
   const wrap=html('div','heatmap-scroll');
+  const figure=html('div','heatmap-figure');
+  const mark=interactiveMarks(figure);
   const table=html('table','heatmap-table');
   const caption=html('caption','sr-only',opts.title||`Actividad por día de la semana y hora${opts.unit?` en ${opts.unit}`:''}`);
   table.append(caption);
@@ -249,7 +411,9 @@ export function renderHeatmap(element,cells=[],options={}){
         td.textContent=shortNumber(cell.value);
         td.title=`${dayLabel}, ${hourLabel}: ${formatValue(cell.value,opts)}${finite(cell.count)?`. Observaciones: ${cell.count}`:''}.`;
       }
-      td.setAttribute('aria-label',td.title);
+      mark(td,`${dayLabel} · ${hourLabel}`,[cell&&finite(cell.value)?formatValue(cell.value,opts):'Sin registros disponibles',
+        finite(cell?.count)?`Observaciones: ${cell.count}`:null]);
+      td.removeAttribute('title');
       row.append(td);
     }
     body.append(row);
@@ -259,7 +423,7 @@ export function renderHeatmap(element,cells=[],options={}){
   key.append(html('span','','Menor'));
   for(let index=0;index<5;index++){const swatch=html('span','scale-cell');swatch.style.background=heatColor(index/4*max,max);key.append(swatch);}
   key.append(html('span','','Mayor'),html('span','','· — Sin registros'));
-  const figure=html('div','heatmap-figure');figure.append(wrap,key);
+  figure.append(wrap,key);
   target.replaceChildren(figure);
   return figure;
 }

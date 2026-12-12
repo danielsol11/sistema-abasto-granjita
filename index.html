@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=abasto-3">
+  <link rel="stylesheet" href="./styles.css?v=pareto">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -61,7 +61,19 @@
           <article class="panel"><div class="panel-header"><div><h2 class="panel-title">El ritmo de las ventas</h2><p class="panel-description">Evolución mensual en el periodo seleccionado</p></div><span class="badge blue" id="trendUnit">kg</span></div><div class="panel-body chart" id="summaryTrend"></div><div class="panel-footer">Los meses sin registros se muestran como datos no disponibles.</div></article>
           <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Cada sucursal tiene su ritmo</h2><p class="panel-description">Participación en las ventas registradas</p></div></div><div class="panel-body chart" id="branchChart"></div><div class="panel-footer" id="branchChartNote"></div></article>
           <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Días que merecen atención</h2><p class="panel-description">Promedio por día-sucursal con registros</p></div></div><div class="panel-body chart" id="summaryWeekdays"></div><div class="panel-footer">Los cierres declarados se excluyen de este patrón. Un día sin registros no se interpreta como venta cero.</div></article>
-          <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lo que mueve la venta</h2><p class="panel-description">Productos con mayor volumen o importe registrado</p></div><a class="btn ghost small" href="#productos">Ver productos</a></div><div class="panel-body" id="topProducts"></div></article>
+          <article class="panel span-2">
+            <div class="panel-header"><div><h2 class="panel-title">Lo que mueve la venta</h2><p class="panel-description">Pareto por producto para los filtros seleccionados</p></div><a class="btn ghost small" href="#productos">Ver productos</a></div>
+            <div class="panel-body">
+              <div class="pareto-summary" id="paretoSummary" aria-live="polite"></div>
+              <div class="toolbar pareto-controls" id="paretoControls" hidden>
+                <button type="button" class="btn secondary small" id="paretoPrevious">Anterior</button><button type="button" class="btn secondary small" id="paretoNext">Siguiente</button>
+                <button type="button" class="btn secondary small" id="paretoJump">Ir al 80 %</button><span class="form-help" id="paretoRange"></span>
+              </div>
+              <div id="topProducts"></div>
+              <details id="paretoDetails" hidden><summary>Ver valores de los productos mostrados</summary><div class="table-wrap" id="paretoTable"></div></details>
+              <p class="form-help" id="paretoNote"></p>
+            </div>
+          </article>
         </div>
         <article class="panel coverage-panel"><div class="panel-header"><div><h2 class="panel-title">Antes de comparar, revisa la cobertura</h2><p class="panel-description">El histórico disponible por sucursal</p></div><a class="btn ghost small" href="#datos">Revisar bases</a></div><div class="panel-body coverage-grid" id="summaryCoverage"></div></article>
       </section>
@@ -221,6 +233,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=abasto-3"></script>
+<script type="module" src="./src/app.mjs?v=pareto"></script>
 </body>
 </html>

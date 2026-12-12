@@ -1,7 +1,7 @@
 import {BRANCHES} from './engine.mjs';
 import {loadOrder,saveOrder} from './storage.mjs?v=operaciones-1';
 import {downloadCSV} from './files.mjs';
-import {renderBars} from './charts.mjs';
+import {renderBars} from './charts.mjs?v=pareto';
 import {closedOn,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});

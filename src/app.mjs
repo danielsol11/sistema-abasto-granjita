@@ -2,12 +2,12 @@ import {BRANCHES,inferMapping,normalizeRows,generateDemo,analyze,mergeRecords,pa
 import {readFiles,csvTemplate,downloadCSV} from './files.mjs';
 import {loadState,saveState} from './storage.mjs?v=operaciones-1';
 import {validateBackup} from './backup.mjs';
-import {renderBars,renderLines} from './charts.mjs';
+import {productPareto,renderBars,renderLines,renderPareto} from './charts.mjs?v=pareto';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
-import {bindNotesView} from './notes-view.mjs?v=abasto-3';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=abasto-3';
+import {bindNotesView} from './notes-view.mjs?v=pareto';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=pareto';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);
@@ -199,16 +199,54 @@ function scheduleArchiveQuery(f,key){
   analysis=result;archiveQueryPending=false;refresh(false);
  }).catch(error=>{if(sequence!==archiveQuerySequence)return;archiveQueryPending=false;archiveQueryError=error.message||'No se pudo consultar el histórico. Reduce el periodo e intenta de nuevo.';refresh(false);});
 }
+const PARETO_PAGE_SIZE=15;
+const paretoPercent=new Intl.NumberFormat('es-MX',{style:'percent',maximumFractionDigits:1}).format;
+let paretoPage=0,paretoModel=null,paretoAnalysis=null,paretoMetric='';
+
+function renderProductPareto(){
+ const metric=selectedMetric();
+ if(paretoAnalysis!==analysis||paretoMetric!==metric) {
+  paretoModel=productPareto(analysis.products,metric);
+  paretoPage=0;
+  paretoAnalysis=analysis;
+  paretoMetric=metric;
+ }
+ const {entries,cutoff,excluded}=paretoModel;
+ const count=entries.length;
+ const pages=Math.max(1,Math.ceil(count/PARETO_PAGE_SIZE));
+ paretoPage=Math.max(0,Math.min(paretoPage,pages-1));
+ const offset=paretoPage*PARETO_PAGE_SIZE;
+ const visible=entries.slice(offset,offset+PARETO_PAGE_SIZE);
+ const metricLabel=metric==='kg'?'kilos vendidos':'importe de venta';
+ $('paretoSummary').innerHTML=cutoff?`<strong>${fmt(cutoff.rank)} de ${fmt(count)} productos</strong><span>concentran ${paretoPercent(cutoff.cumulative)} de los ${metricLabel} con saldo positivo. El corte del 80 % se alcanza con ${e(cutoff.product)}.</span>`:'';
+ $('paretoControls').hidden=pages<2;
+ $('paretoPrevious').disabled=paretoPage===0;
+ $('paretoNext').disabled=paretoPage===pages-1;
+ $('paretoJump').disabled=!cutoff||Math.floor((cutoff.rank-1)/PARETO_PAGE_SIZE)===paretoPage;
+ $('paretoRange').textContent=count?`Productos ${fmt(offset+1)}–${fmt(offset+visible.length)} de ${fmt(count)}`:'';
+ $('paretoDetails').hidden=!count;
+ $('paretoTable').innerHTML=count?table(['Lugar','Producto / código',unit(),'Participación','Acumulado'],
+  visible.map(item=>[fmt(item.rank),`<span class="product-name">${e(item.product)}<small>${e(item.code)}</small></span>`,
+   e(chartFormat(item.value)),paretoPercent(item.share),`<strong>${paretoPercent(item.cumulative)}</strong>`])):'';
+ $('paretoNote').textContent=excluded?`${fmt(excluded)} productos quedan fuera del cálculo por tener saldo cero, negativo o sin dato en esta medida.`:'';
+ renderPareto($('topProducts'),paretoModel,{offset,pageSize:PARETO_PAGE_SIZE,unit:unit(),format:chartFormat});
+}
+$('paretoPrevious').addEventListener('click',()=>{if(analysis){paretoPage--;renderProductPareto();}});
+$('paretoNext').addEventListener('click',()=>{if(analysis){paretoPage++;renderProductPareto();}});
+$('paretoJump').addEventListener('click',()=>{
+ if(analysis&&paretoModel?.cutoff){paretoPage=Math.floor((paretoModel.cutoff.rank-1)/PARETO_PAGE_SIZE);renderProductPareto();}
+});
+
 function renderSummary(){
  const s=analysis.summary;
  $('summaryMetrics').innerHTML=metricCard('Kilos vendidos',finite(s.kg)?compact.format(s.kg)+' kg':'—',s.missingKgRows?`${fmt(s.missingKgRows)} renglones sin peso real`:'Peso real registrado','volume')+metricCard('Importe de venta',finite(s.amount)?'$'+compact.format(s.amount):'—',s.missingAmountRows?'Importe parcial · MXN':'Pesos mexicanos · MXN')+metricCard('Días con registros',fmt(s.dates),`${fmt(s.branches)} sucursales · ${fmt(s.products)} productos`)+metricCard(s.operations===null?'Folios identificados':'Operaciones',fmt(s.operations??s.ticketCount),s.operations===null?'Cobertura de folios incompleta':'Folio distinto por sucursal y fecha');
  $('trendUnit').textContent=unit();
  renderLines($('summaryTrend'),[{label:selectedMetric()==='kg'?'Kilos vendidos':'Importe de venta',color:'#5798d2',values:monthSlots(analysis.monthly)}],{unit:unit(),format:chartFormat});
- renderBars($('branchChart'),analysis.coverage.map(b=>({label:b.name,value:metricValue(b),color:b.color})),{unit:unit(),format:chartFormat,maxItems:3});
+ renderBars($('branchChart'),analysis.coverage.map(b=>({label:b.name,value:metricValue(b),color:b.color,
+  detail:`${fmt(b.days)} días con registros · ${fmt(b.rows)} renglones`})),{unit:unit(),format:chartFormat,maxItems:3});
  const total=metricValue(s);$('branchChartNote').textContent=finite(total)?`${metricFormat(total)} en el periodo seleccionado. Los kilos y el importe se analizan por separado.`:'No hay una medida válida para este periodo.';
  renderBars($('summaryWeekdays'),analysis.weekdays.map(d=>({label:d.label,value:selectedMetric()==='kg'?d.avgKg:d.avgAmount,color:'#5798d2',detail:`${d.days} días-sucursal con registros`})),{unit:unit(),format:chartFormat,maxItems:7});
- const top=analysis.products.filter(p=>finite(metricValue(p))).slice(0,5),max=top.reduce((m,p)=>Math.max(m,metricValue(p)),0);
- $('topProducts').innerHTML=top.length?top.map(p=>`<div class="product-summary"><div class="stat-row"><span class="product-name">${e(p.product)}<small>${e(p.code)}</small></span><strong>${e(metricFormat(metricValue(p)))}</strong></div><div class="progressbar"><span style="width:${max>0?Math.max(0,metricValue(p))/max*100:0}%"></span></div></div>`).join(''):'<div class="empty-state">Sin productos para estos filtros.</div>';
+ renderProductPareto();
  $('summaryCoverage').innerHTML=analysis.coverage.map(b=>`<div class="coverage-item"><strong><span class="branch-dot" style="background:${b.color}"></span>${e(b.name)}</strong><span>${b.first?e(dateText(b.first)+' – '+dateText(b.last)):'Sin registros'}</span><div class="stat-row"><span>Días con registros</span><b>${fmt(b.days)}</b></div><div class="stat-row"><span>Cierres declarados</span><b>${fmt(b.closedDays)}</b></div><div class="stat-row"><span>Días sin registro ni cierre</span><b>${fmt(b.missingDates)}</b></div></div>`).join('');
 }
 function monthSlots(monthly){
@@ -221,14 +259,16 @@ function renderPatterns(){
  const peaks=[...analysis.daily].filter(d=>finite(metricValue(d))).sort((a,b)=>metricValue(b)-metricValue(a));
  $('patternMetrics').innerHTML=metricCard('Día con mayor promedio',good[0]?.label||'—',good[0]?metricFormat(selectedMetric()==='kg'?good[0].avgKg:good[0].avgAmount)+' por día-sucursal':'Sin registros comparables')+metricCard('Mayor fecha observada',peaks[0]?shortDate(peaks[0].date):'—',peaks[0]?metricFormat(metricValue(peaks[0])):'Sin datos')+metricCard('Meses con registros',fmt(analysis.monthly.length),'No se completan meses sin datos')+metricCard('Días-sucursal comparables',fmt(analysis.summary.branchDays),'Se excluyen cierres declarados');
  renderLines($('yearChart'),analysis.monthlyByYear.map((y,i)=>({label:String(y.year),color:['#5798d2','#67b394','#d9ad55','#b185cc'][i%4],values:MONTHS.map((label,index)=>({label,value:metricValue(y.values.find(v=>v.month===index+1))??null}))})),{unit:unit(),format:chartFormat});
- renderBars($('patternWeekdays'),analysis.weekdays.map(d=>({label:d.label,value:selectedMetric()==='kg'?d.avgKg:d.avgAmount,color:'#5798d2'})),{unit:unit(),format:chartFormat,maxItems:7});
+ renderBars($('patternWeekdays'),analysis.weekdays.map(d=>({label:d.label,value:selectedMetric()==='kg'?d.avgKg:d.avgAmount,color:'#5798d2',
+  detail:`${d.days} días-sucursal con registros`})),{unit:unit(),format:chartFormat,maxItems:7});
  $('peakDates').innerHTML=peaks.length?table(['Fecha','Venta registrada','Renglones'],peaks.slice(0,7).map(p=>[e(dateText(p.date)),`<strong>${e(metricFormat(metricValue(p)))}</strong>`,fmt(p.rows)])):'<div class="empty-state">Sin registros en este periodo.</div>';
 }
 function productRows(){let items=analysis.products;const query=$('productSearch').value.trim().toLocaleLowerCase('es');if(query)items=items.filter(p=>`${p.code} ${p.product}`.toLocaleLowerCase('es').includes(query));items=[...items];if($('productSort').value==='name')items.sort((a,b)=>a.product.localeCompare(b.product,'es'));else if($('productSort').value==='rows')items.sort((a,b)=>b.rows-a.rows);return items;}
 function renderProducts(){
  const items=productRows(),pageSize=25,pages=Math.max(1,Math.ceil(items.length/pageSize));productPage=Math.min(productPage,pages-1);const shown=items.slice(productPage*pageSize,(productPage+1)*pageSize);
  $('productTable').innerHTML=table(['Producto / código','Kilos','Importe · MXN','Presentaciones','Renglones'],shown.map(p=>[`<span class="product-name">${e(p.product)}<small>${e(p.code)}</small></span>`,e(fmt(p.kg)),e(money(p.amount)),e(p.units.join(', ')||'No indicada'),e(fmt(p.rows))]))+`<div class="table-pagination"><span>${fmt(items.length)} productos · Página ${productPage+1} de ${pages}</span><div><button class="btn ghost small" type="button" data-product-page="-1" ${productPage===0?'disabled':''}>Anterior</button><button class="btn ghost small" type="button" data-product-page="1" ${productPage>=pages-1?'disabled':''}>Siguiente</button></div></div>`;
- renderBars($('productChart'),items.slice(0,12).map(p=>({label:p.product,value:metricValue(p),color:'#5798d2'})),{unit:unit(),format:chartFormat,maxItems:12});
+ renderBars($('productChart'),items.slice(0,12).map(p=>({label:p.product,value:metricValue(p),color:'#5798d2',
+  detail:`Código ${p.code} · ${fmt(p.rows)} renglones`})),{unit:unit(),format:chartFormat,maxItems:12});
 }
 function renderPlanning(){
  $('planningTable').innerHTML=table(['Fecha','Sucursal','Referencia · kg','Referencia · MXN','Días comparables','Estado'],analysis.planning.map(p=>[`${e(dateText(p.date))}<small class="cell-note">${e(p.label)}</small>`,`<span class="branch-dot" style="background:${branchColor(p.branch)}"></span>${e(branchName(p.branch))}`,e(fmt(p.kg)),e(money(p.amount)),`${e(p.kgSamples)} con kilos / ${e(p.amountSamples)} con importe`,`<span class="badge ${p.closed?'amber':p.hasReference?'blue':'muted'}">${p.closed?'Cierre declarado':p.hasReference?'Referencia histórica':'Histórico insuficiente'}</span>`]),'Selecciona un periodo con ventas para construir referencias.');

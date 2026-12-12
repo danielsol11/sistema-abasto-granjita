@@ -1,5 +1,5 @@
 import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
-import {renderBars,renderHeatmap} from './charts.mjs';
+import {renderBars,renderHeatmap} from './charts.mjs?v=pareto';
 import {comparableHourDates} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX');
