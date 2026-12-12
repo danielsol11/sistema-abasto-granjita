@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=pareto">
+  <link rel="stylesheet" href="./styles.css?v=pedidos-sucursales">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -28,7 +28,7 @@
       <a class="nav-item" href="#antecedentes" data-view="antecedentes"><span class="nav-icon" data-icon="database"></span>Antecedentes<span class="nav-count" id="sourceCount">Demo</span></a>
       <div class="nav-group-label">ABASTO</div>
       <a class="nav-item" href="#pedidos" data-view="pedidos"><span class="nav-icon" data-icon="route"></span>Pedidos</a>
-      <a class="nav-item" href="#call-center" data-view="call-center"><span class="nav-icon" data-icon="clock"></span>Call center</a>
+      <a class="nav-item" href="http://74.208.140.25:8446/login" target="_blank" rel="noopener noreferrer"><span class="nav-icon" data-icon="clock"></span>Call Center · Calle 7</a>
       <a class="nav-item" href="#jefes-piso" data-view="jefes-piso"><span class="nav-icon" data-icon="box"></span>Jefes de piso</a>
       <a class="nav-item" href="#cedis" data-view="cedis"><span class="nav-icon" data-icon="route"></span>Consolidado CEDIS</a>
     </nav>
@@ -148,9 +148,14 @@
         </article>
       </section>
       <section class="view" id="view-operacion" aria-label="Operaciones y pedidos" hidden>
+        <nav class="order-branch-nav" id="opsBranchTabs" aria-label="Pedidos por sucursal" hidden>
+          <a href="#pedidos-corralito" data-ops-branch="001">Corralito</a>
+          <a href="#pedidos-calle-7" data-ops-branch="003">Calle 7</a>
+          <a href="#pedidos-calpulalpan" data-ops-branch="002">Calpulalpan</a>
+        </nav>
         <article class="panel">
           <div class="panel-body field-grid">
-            <div class="form-field"><label for="opsBranch">Sucursal</label><select id="opsBranch"><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
+            <div class="form-field" id="opsBranchField"><label for="opsBranch">Sucursal</label><select id="opsBranch"><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
             <div class="form-field"><label for="opsDate">Fecha de entrega o recolección</label><input id="opsDate" type="date" required></div>
             <div><span class="form-label">Preparar borrador</span><strong id="opsPreparation">—</strong><p class="form-help" id="opsEvidence"></p></div>
             <div><span class="form-label">Ventana operativa para el Frío</span><strong id="opsWindow">—</strong><p class="form-help">La salida de las unidades depende de la preparación y la documentación.</p></div>
@@ -188,9 +193,10 @@
         </article>
         <article class="panel" id="opsDraftPanel">
           <div class="panel-header"><div><h2 class="panel-title" id="opsDraftTitle">Pedido editable</h2><p class="panel-description">Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
+          <div class="panel-body" data-edit-only><button class="btn secondary small" id="opsAddProduct" type="button">Agregar producto</button></div>
           <div class="table-wrap" id="opsLines"></div>
-          <details class="panel-body" id="opsProductDetails">
-            <summary>Editar o agregar producto</summary>
+          <section class="panel-body" id="opsProductDetails" aria-labelledby="opsProductMode" hidden>
+            <h3 id="opsProductMode">Agregar producto</h3>
             <form id="opsProduct" class="field-grid">
               <div class="form-field"><label for="opsCode">Código de producto</label><input id="opsCode" name="code" list="opsCatalog" required maxlength="80"></div>
               <div class="form-field"><label for="opsStock">Kilos físicos utilizables</label><input id="opsStock" name="stock" type="number" min="0" max="1000000" step="0.001" placeholder="Por verificar"></div>
@@ -199,10 +205,10 @@
               <div class="form-field"><label for="opsIncoming">Kilos en camino que llegan a tiempo</label><input id="opsIncoming" name="incoming" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
               <div class="form-field"><label for="opsAdjustment">Ajuste manual de surtido (± kg)</label><input id="opsAdjustment" name="adjustment" type="number" min="-1000000" max="1000000" step="0.001" value="0" required></div>
               <div class="form-field"><label for="opsReason">Motivo de ajuste u observaciones</label><input id="opsReason" name="reason" maxlength="180"></div>
-              <div class="toolbar"><button class="btn primary" type="submit">Guardar revisión del producto</button></div>
+              <div class="toolbar"><button class="btn primary" id="opsSaveProduct" type="submit">Agregar al pedido</button><button class="btn secondary" id="opsCancelProduct" type="button">Cancelar</button></div>
             </form>
             <p class="form-help">El mínimo cubre la venta habitual más los pedidos extraordinarios o los compromisos confirmados más el mostrador adicional, lo que sea mayor. El faltante descuenta la existencia y lo que llega a tiempo.</p>
-          </details>
+          </section>
           <div class="panel-body" id="opsReviewPanel">
             <h3>Lista para el Frío</h3>
             <p id="opsPending" class="form-help"></p>
@@ -211,6 +217,11 @@
               <div class="form-field"><label for="opsReviewer">Jefe de piso que autoriza</label><input id="opsReviewer" name="reviewer" required maxlength="100"></div>
               <div class="toolbar"><button class="btn primary" id="opsApprove" type="submit">Autorizar pedido</button><button class="btn secondary" id="opsExport" type="button" disabled>Descargar pedido autorizado</button></div>
             </form>
+          </div>
+          <div class="panel-footer ops-unit-reference">
+            <h3>Equivalencia aproximada del surtido</h3>
+            <p id="opsConversion"></p>
+            <p class="form-help">Referencia de 1,000 kg por combo. La conversión a tarimas queda pendiente de confirmar su peso.</p>
           </div>
         </article>
         <article id="opsPrintReport" class="ops-print"></article>
@@ -233,6 +244,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=pareto"></script>
+<script type="module" src="./src/app.mjs?v=pedidos-sucursales"></script>
 </body>
 </html>

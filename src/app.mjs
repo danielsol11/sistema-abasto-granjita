@@ -7,7 +7,7 @@ import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=pareto';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=pedidos-sucursales';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);
@@ -63,7 +63,8 @@ const chartFormat=value=>selectedMetric()==='amount'?money(value):fmt(value);
 const unit=()=>selectedMetric()==='amount'?'MXN':'kg';
 const filters=()=>({branch:$('branchFilter').value,product:$('productFilter').value,start:$('fromFilter').value,end:$('toFilter').value,metric:selectedMetric(),planningStart:$('planningStart').value});
 const orderViews=['pedidos','call-center','jefes-piso'];
-const currentView=()=>location.hash==='#datos'?'antecedentes':location.hash==='#horarios'?'notas':location.hash==='#operacion'?'pedidos':Object.hasOwn(descriptors,location.hash.slice(1))?location.hash.slice(1):'resumen';
+const orderBranchRoutes=new Map([['#pedidos-corralito','001'],['#pedidos-calle-7','003'],['#pedidos-calpulalpan','002']]);
+const currentView=()=>orderBranchRoutes.has(location.hash)?'pedidos':location.hash==='#datos'?'antecedentes':location.hash==='#horarios'?'notas':location.hash==='#operacion'?'pedidos':Object.hasOwn(descriptors,location.hash.slice(1))?location.hash.slice(1):'resumen';
 const percent=(value,total)=>finite(value)&&finite(total)&&total>0?nf.format(value/total*100)+' %':'—';
 function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('warning',error);$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
 async function persist(){if(!state)return;const sequence=++saveSequence;$('saveStatus').textContent='Guardando en este navegador…';try{await saveState({...state,filters:filters(),version:1});if(sequence===saveSequence)$('saveStatus').textContent='Guardado en este navegador';}catch(error){$('saveStatus').textContent='No se pudo guardar: conserva tus archivos';toast(error.message||'No se pudo guardar la información.',true);}}
@@ -119,7 +120,7 @@ function refresh(recompute=true){
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
- if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes'){renderData();setInvoiceComparison();}else if(view==='cedis')void cedisView.open();else void operationsView.open({section:view});
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes'){renderData();setInvoiceComparison();}else if(view==='cedis')void cedisView.open();else void operationsView.open({section:view,branch:orderBranchRoutes.get(location.hash)});
 }
 
 let comparisonState = null;

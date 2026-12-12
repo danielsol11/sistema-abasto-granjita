@@ -15,6 +15,10 @@ const weekdays = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','S�
 const displayDate = new Intl.DateTimeFormat('es-MX',{dateStyle:'full',timeZone:'UTC'});
 const weekdayNumber = date => new Date(date+'T12:00:00Z').getUTCDay();
 const sum = (lines,field) => lines.reduce((total,line) => total+(line[field] ?? 0),0);
+const COMBO_REFERENCE_KG=1000;
+const conversionText=(lines,pending)=>lines.length
+  ? `${kg(sum(lines,'kg'))} kg ≈ ${number.format(sum(lines,'kg')/COMBO_REFERENCE_KG)} combos${pending?' · faltan productos por verificar':''}`
+  : 'La equivalencia aparece cuando hay kilos para surtir.';
 const windows = {
   '001':'Alrededor de las 06:00 del día de entrega',
   '002':'El día anterior, según la unidad disponible',
@@ -48,6 +52,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   let editingId = null;
   let busy = false;
   let notes = [];
+  let editingProduct=null;
   let referenceRequest = 0;
   let forecastJob = null;
   let section = null;
@@ -156,6 +161,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     if (clearStatus) status.textContent = '';
     const active = !!order && key === selection();
     const lines = active ? sortedLines() : [];
+    get('opsAddProduct').disabled=!active||busy;
     const approved = active && isCurrentApproval(order);
     const requests = active ? [...order.requests].sort((a,b) => a.pickup.localeCompare(b.pickup)) : [];
     const canApprove = active && !busy && !isClosed() && lines.some(line => line.kg > 0)
@@ -178,7 +184,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     ]),'Sin pedidos de clientes para esta sucursal y fecha.');
     get('opsLines').innerHTML = table([...minimumLabels,'Acción'],lines.map(line => [
       ...minimumCells(line),
-      `<button class="btn secondary small" type="button" data-edit-product="${escape(line.code)}" ${busy?'disabled':''}>Revisar</button>`+
+      `<button class="btn secondary small" type="button" data-edit-product="${escape(line.code)}" ${busy?'disabled':''}>Editar producto</button>`+
       (Object.hasOwn(order.products,line.code) || line.evidence ? ` <button class="btn ghost small" type="button" data-remove-product="${escape(line.code)}" ${busy?'disabled':''}>Retirar</button>` : '')+
       (line.underCommitted ? '<br><strong>El ajuste deja compromisos sin cubrir</strong>' : '')+
       (line.adjustment ? '<br>Faltante calculado: '+kg(line.calculated)+' kg · ajuste '+kg(line.adjustment)+' kg' : '')+
@@ -186,6 +192,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     ]),'Agrega un producto o confirma un pedido del call center para empezar.');
     const pending = lines.filter(line => line.stock === null).length;
     const finalLines = lines.filter(line => line.kg > 0);
+    get('opsConversion').textContent=conversionText(finalLines,pending);
     get('opsPending').textContent = pending
       ? `${pending} productos con existencia pendiente. El total es parcial hasta confirmar los kilos físicos.`
       : `${finalLines.length} productos · ${kg(sum(finalLines,'kg'))} kg para surtir`;
@@ -223,15 +230,46 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
       ? 'Carga las facturas reales para calcular la referencia.' : 'Consulta Facturas para obtener una referencia.';
   }
 
+  function closeProduct() {
+    editingProduct=null;
+    product.reset();
+    get('opsCode').readOnly=false;
+    get('opsProductDetails').hidden=true;
+    clearReference();
+  }
+
+  function openProduct(line=null) {
+    closeProduct();
+    editingProduct=line?.code ?? null;
+    get('opsProductMode').textContent=line?'Editar producto':'Agregar producto';
+    get('opsSaveProduct').textContent=line?'Guardar cambios':'Agregar al pedido';
+    get('opsProductDetails').hidden=false;
+    const code=get('opsCode');
+    if(!line){code.focus();return;}
+    code.value=line.code;
+    code.readOnly=true;
+    for(const name of ['stock','incoming','total','walkIn']) product.elements.namedItem(name).value=line[name]??'';
+    product.elements.namedItem('adjustment').value=line.adjustment??0;
+    product.elements.namedItem('reason').value=line.reason??'';
+    get('opsStock').focus();
+  }
+
   function stopForecast() {
     forecastJob?.controller.abort();
     forecastJob = null;
     get('opsSuggestStatus').textContent = '';
   }
 
-  async function open({reset = false,section:nextSection = section} = {}) {
+  async function open({reset = false,section:nextSection = section,branch:nextBranch} = {}) {
     if (!section && nextSection && nextSection !== 'pedidos') date.value = todayInMexico();
     section = nextSection;
+    if(nextBranch&&branch.value!==nextBranch){branch.value=nextBranch;reset=true;}
+    get('opsBranchTabs').hidden=section!=='pedidos';
+    get('opsBranchField').hidden=section==='pedidos';
+    for(const link of get('opsBranchTabs').querySelectorAll('[data-ops-branch]')) {
+      if(link.dataset.opsBranch===branch.value)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
     get('opsCallPanel').hidden = section !== 'call-center';
     get('opsForecastPanel').hidden = section !== 'pedidos';
     get('opsDraftPanel').hidden = section === 'call-center';
@@ -240,12 +278,11 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const wanted = selection();
     if (reset) {
       resetRequest();
-      product.reset();
+      closeProduct();
       review.reset();
       clearReference();
       stopForecast();
       stopHourly();
-      get('opsProductDetails').open = false;
       key = null;
       order = null;
       render(true);
@@ -435,8 +472,11 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     }
   });
 
+  get('opsAddProduct').addEventListener('click',()=>{if(!busy&&order)openProduct();});
+  get('opsCancelProduct').addEventListener('click',closeProduct);
   product.addEventListener('submit',event => {
     event.preventDefault();
+    if(!order||busy||get('opsProductDetails').hidden)return;
     const data = new FormData(product);
     const code = data.get('code').trim();
     if (!code) { status.textContent = 'Captura un código de producto.'; return; }
@@ -444,6 +484,8 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const reason = data.get('reason').trim();
     if (adjustment && !reason) { status.textContent = 'Anota el motivo del ajuste de surtido.'; return; }
     const line = orderLines(order).find(item => item.code === code);
+    if (!editingProduct && line) {status.textContent='Este producto ya está en el pedido. Usa Editar en su renglón.';return;}
+    if (editingProduct && (code !== editingProduct || !line)) {status.textContent='Abre de nuevo el producto que quieres editar.';return;}
     const total = Number(data.get('total'));
     const details = {name:catalog.get(code) || line?.name || code,
       stock:data.get('stock') === '' ? null : Number(data.get('stock')),incoming:Number(data.get('incoming')),
@@ -451,7 +493,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     void changeOrder(next => {
       Object.defineProperty(next.products,code,{value:details,writable:true,enumerable:true,configurable:true});
       next.excluded = (next.excluded ?? []).filter(item => item !== code);
-    },'Revisión del producto guardada.',() => { product.reset(); clearReference(); });
+    },editingProduct?'Cambios del producto guardados.':'Producto agregado al pedido.',closeProduct);
   });
 
   get('opsLines').addEventListener('click',event => {
@@ -466,13 +508,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const code = event.target.closest('[data-edit-product]')?.dataset.editProduct;
     if (!code || busy) return;
     const line = orderLines(order).find(item => item.code === code);
-    get('opsProductDetails').open = true;
-    product.elements.namedItem('code').value = code;
-    for (const name of ['stock','incoming','total','walkIn']) product.elements.namedItem(name).value = line[name] ?? '';
-    product.elements.namedItem('adjustment').value = line.adjustment ?? 0;
-    product.elements.namedItem('reason').value = line.reason ?? '';
-    clearReference();
-    get('opsStock').focus();
+    if(line)openProduct(line);
   });
 
   review.addEventListener('submit',event => {
@@ -527,6 +563,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
         [line.adjustment ? kg(line.adjustment)+' kg' : '',escape(line.reason)].filter(Boolean).join(' · ')]),'Sin productos en el borrador.')}
       <h2>Lista para el Frío</h2>
       ${table(['Código','Producto','Kilos a surtir'],finalLines.map(line => [escape(line.code),escape(line.name),kg(line.kg)]),'Sin faltantes confirmados.')}
+      <p>${escape(conversionText(finalLines,pending))} Referencia de 1,000 kg por combo. Peso por tarima por confirmar.</p>
       <h2>Comparación con Facturas</h2>
       <p>${forecast?.last ? 'Últimas facturas comparadas: '+escape(forecast.last)+'. ' : ''}La referencia semanal es la mediana de fechas con venta y kilos válidos. Las comparaciones por fecha aportan contexto. El ajuste estacional requiere dos años con datos y se limita al 25 %.</p>
       ${evidenceTable(forecast)}
