@@ -19,6 +19,11 @@ const COMBO_REFERENCE_KG=1000;
 const conversionText=(lines,pending)=>lines.length
   ? `${kg(sum(lines,'kg'))} kg ≈ ${number.format(sum(lines,'kg')/COMBO_REFERENCE_KG)} combos${pending?' · faltan productos por verificar':''}`
   : 'La equivalencia aparece cuando hay kilos para surtir.';
+const palletText=(lines,palletKg)=>palletKg>0
+  ? lines.length
+    ? `≈ ${number.format(sum(lines,'kg')/palletKg)} tarimas con ${kg(palletKg)} kg por tarima.`
+    : `Referencia de tarima: ${kg(palletKg)} kg. La equivalencia aparece cuando hay kilos para surtir.`
+  : 'Tarimas: captura los kilos por tarima cuando te confirmen el peso.';
 const windows = {
   '001':'Alrededor de las 06:00 del día de entrega',
   '002':'El día anterior, según la unidad disponible',
@@ -39,6 +44,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   const get = id => document.getElementById(id);
   const branch = get('opsBranch');
   const date = get('opsDate');
+  const palletInput = get('opsPalletKg');
   const request = get('opsRequest');
   const product = get('opsProduct');
   const review = get('opsReview');
@@ -53,6 +59,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   let busy = false;
   let notes = [];
   let editingProduct=null;
+  const palletWeights=new Map();
   let referenceRequest = 0;
   let forecastJob = null;
   let section = null;
@@ -193,6 +200,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const pending = lines.filter(line => line.stock === null).length;
     const finalLines = lines.filter(line => line.kg > 0);
     get('opsConversion').textContent=conversionText(finalLines,pending);
+    get('opsPalletConversion').textContent=palletText(finalLines,palletWeights.get(branch.value));
     get('opsPending').textContent = pending
       ? `${pending} productos con existencia pendiente. El total es parcial hasta confirmar los kilos físicos.`
       : `${finalLines.length} productos · ${kg(sum(finalLines,'kg'))} kg para surtir`;
@@ -264,6 +272,14 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     if (!section && nextSection && nextSection !== 'pedidos') date.value = todayInMexico();
     section = nextSection;
     if(nextBranch&&branch.value!==nextBranch){branch.value=nextBranch;reset=true;}
+    get('view-operacion').dataset.orderBranch=branch.value;
+    if (!palletWeights.has(branch.value)) {
+      let saved=null;
+      try {saved=localStorage.getItem('granjita-tarima-kg-'+branch.value);} catch {}
+      const weight=Number(saved);
+      palletWeights.set(branch.value,Number.isFinite(weight)&&weight>=0.001?weight:0);
+    }
+    palletInput.value=palletWeights.get(branch.value)||'';
     get('opsBranchTabs').hidden=section!=='pedidos';
     get('opsBranchField').hidden=section==='pedidos';
     for(const link of get('opsBranchTabs').querySelectorAll('[data-ops-branch]')) {
@@ -354,6 +370,23 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   }
 
   for (const control of [branch,date]) control.addEventListener('change',() => void open({reset:true}));
+  palletInput.addEventListener('input',()=>{
+    const weight=palletInput.valueAsNumber;
+    const valid=Number.isFinite(weight)&&weight>=0.001;
+    const empty=palletInput.value===''&&!palletInput.validity.badInput;
+    if(!valid&&!empty) {
+      get('opsPalletConversion').textContent='Escribe un peso mayor que cero.';
+      return;
+    }
+    palletWeights.set(branch.value,valid?weight:0);
+    try {
+      const storageKey='granjita-tarima-kg-'+branch.value;
+      if (valid) localStorage.setItem(storageKey,String(weight));
+      else localStorage.removeItem(storageKey);
+    } catch {}
+    const lines=order&&key===selection()?sortedLines().filter(line=>line.kg>0):[];
+    get('opsPalletConversion').textContent=palletText(lines,palletWeights.get(branch.value));
+  });
   channel?.addEventListener('message',event => { if (event.data === selection()) void open(); });
   get('opsStopEdit').addEventListener('click',resetRequest);
 
@@ -563,7 +596,8 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
         [line.adjustment ? kg(line.adjustment)+' kg' : '',escape(line.reason)].filter(Boolean).join(' · ')]),'Sin productos en el borrador.')}
       <h2>Lista para el Frío</h2>
       ${table(['Código','Producto','Kilos a surtir'],finalLines.map(line => [escape(line.code),escape(line.name),kg(line.kg)]),'Sin faltantes confirmados.')}
-      <p>${escape(conversionText(finalLines,pending))} Referencia de 1,000 kg por combo. Peso por tarima por confirmar.</p>
+      <p>${escape(conversionText(finalLines,pending))} Referencia de 1,000 kg por combo.</p>
+      <p>${escape(palletText(finalLines,palletWeights.get(branch.value)))}</p>
       <h2>Comparación con Facturas</h2>
       <p>${forecast?.last ? 'Últimas facturas comparadas: '+escape(forecast.last)+'. ' : ''}La referencia semanal es la mediana de fechas con venta y kilos válidos. Las comparaciones por fecha aportan contexto. El ajuste estacional requiere dos años con datos y se limita al 25 %.</p>
       ${evidenceTable(forecast)}

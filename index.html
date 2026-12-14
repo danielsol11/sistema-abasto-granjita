@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=pedidos-sucursales">
+  <link rel="stylesheet" href="./styles.css?v=tarimas">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -220,8 +220,13 @@
           </div>
           <div class="panel-footer ops-unit-reference">
             <h3>Equivalencia aproximada del surtido</h3>
+            <div class="form-field ops-pallet-field" data-edit-only>
+              <label for="opsPalletKg">Kilos por tarima</label>
+              <input id="opsPalletKg" type="number" min="0.001" step="any" inputmode="decimal" placeholder="Por confirmar">
+            </div>
             <p id="opsConversion"></p>
-            <p class="form-help">Referencia de 1,000 kg por combo. La conversión a tarimas queda pendiente de confirmar su peso.</p>
+            <p id="opsPalletConversion" aria-live="polite"></p>
+            <p class="form-help">Referencia aproximada de 1,000 kg por combo. El peso por tarima se guarda por sucursal en este navegador.</p>
           </div>
         </article>
         <article id="opsPrintReport" class="ops-print"></article>
@@ -244,6 +249,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=pedidos-sucursales"></script>
+<script type="module" src="./src/app.mjs?v=tarimas"></script>
 </body>
 </html>

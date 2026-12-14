@@ -7,7 +7,7 @@ import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=pedidos-sucursales';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=tarimas';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);
