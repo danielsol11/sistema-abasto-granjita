@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=tarimas">
+  <link rel="stylesheet" href="./styles.css?v=comparaciones">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -22,6 +22,7 @@
       <a class="nav-item" href="#resumen" data-view="resumen"><span class="nav-icon" data-icon="overview"></span>Resumen general</a>
       <a class="nav-item" href="#patrones" data-view="patrones"><span class="nav-icon" data-icon="trend"></span>Patrones de venta</a>
       <a class="nav-item" href="#productos" data-view="productos"><span class="nav-icon" data-icon="box"></span>Productos</a>
+      <a class="nav-item" href="#comparaciones" data-view="comparaciones"><span class="nav-icon" data-icon="trend"></span>Comparaciones</a>
       <a class="nav-item" href="#planeacion" data-view="planeacion"><span class="nav-icon" data-icon="calendar"></span>Planeación de piso</a>
       <div class="nav-group-label">DATOS Y CONFIGURACIÓN</div>
       <a class="nav-item" href="#calendario" data-view="calendario"><span class="nav-icon" data-icon="calendar"></span>Calendario operativo</a>
@@ -83,6 +84,29 @@
       </section>
       <section class="view" id="view-productos" aria-label="Productos" hidden>
         <div class="grid-2"><article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Productos del periodo</h2><p class="panel-description">El peso real y el importe se conservan por separado de la presentación.</p></div><button type="button" class="btn secondary small" id="exportProducts"><span data-icon="download"></span>Descargar tabla</button></div><div class="toolbar"><input type="search" id="productSearch" placeholder="Buscar por producto o código…" aria-label="Buscar producto"><select id="productSort" aria-label="Ordenar productos"><option value="metric">Mayor venta seleccionada</option><option value="name">Nombre de producto</option><option value="rows">Más renglones de venta</option></select></div><div class="table-wrap" id="productTable"></div></article><article class="panel span-2"><div class="panel-header"><div><h2 class="panel-title">Participación de productos</h2><p class="panel-description">Los 12 primeros en la medida seleccionada</p></div></div><div class="panel-body chart chart-tall" id="productChart"></div></article></div>
+      </section>
+      <section class="view" id="view-comparaciones" aria-label="Comparaciones" hidden>
+        <article class="panel panel-body">
+          <form class="field-grid comparison-filters" id="comparisonFilters">
+            <fieldset class="comparison-branches">
+              <legend>Sucursales</legend>
+              <label><input type="checkbox" name="branch" value="001" checked><span class="comparison-dot" style="--branch-color:#BD414C"></span>Corralito</label>
+              <label><input type="checkbox" name="branch" value="003" checked><span class="comparison-dot" style="--branch-color:#4EAA66"></span>Calle 7</label>
+              <label><input type="checkbox" name="branch" value="002" checked><span class="comparison-dot" style="--branch-color:#447FC1"></span>Calpulalpan</label>
+            </fieldset>
+            <div class="form-field"><label for="comparisonFrom">Desde</label><input type="date" id="comparisonFrom" name="start" required></div>
+            <div class="form-field"><label for="comparisonTo">Hasta</label><input type="date" id="comparisonTo" name="end" required></div>
+            <div class="form-field"><label for="comparisonGrain">Ver por</label><select id="comparisonGrain" name="grain"><option value="auto">Automático</option><option value="day">Día</option><option value="month">Mes</option></select></div>
+            <div class="form-field"><label for="comparisonMetric">Medida</label><select id="comparisonMetric" name="metric"><option value="amount">Importe (MXN)</option><option value="kg">Kilos</option></select></div>
+            <div class="form-field"><label for="comparisonProduct">Producto para las líneas</label><select id="comparisonProduct" name="product"><option value="all">Todos los productos</option></select></div>
+            <div class="form-field"><label for="comparisonYearA">Primer año</label><select id="comparisonYearA" name="yearA"></select></div>
+            <div class="form-field"><label for="comparisonYearB">Segundo año</label><select id="comparisonYearB" name="yearB"></select></div>
+          </form>
+          <p class="form-help" id="comparisonStatus" role="status"></p>
+        </article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Evolución de ventas por sucursal</h2><p class="panel-description" id="comparisonTrendPeriod"></p></div></div><div class="panel-body chart chart-tall" id="comparisonTrend"></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Productos principales por sucursal</h2><p class="panel-description">Hasta 12 productos del periodo. Pulsa un producto para compararlo en las gráficas de fechas y años.</p></div></div><div class="table-wrap" id="comparisonProducts"></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comparación de años, mes a mes</h2><p class="panel-description">Suma las sucursales seleccionadas con los registros disponibles de cada año. Las interrupciones indican que falta información para la medida elegida.</p></div></div><div class="panel-body chart chart-tall" id="comparisonYearChart"></div></article>
       </section>
       <section class="view" id="view-planeacion" aria-label="Planeación de piso" hidden>
         <div class="notice"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Una referencia para preparar la siguiente semana</strong><p>Usa la mediana de hasta ocho días comparables recientes por sucursal. Requiere al menos tres observaciones por medida.</p></div></div><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Referencia histórica de los próximos días</h2><p class="panel-description">Por defecto, desde el día siguiente a la última venta de la selección. Puedes ajustar la fecha.</p></div><div class="filter-field"><label for="planningStart">Comenzar el</label><input type="date" id="planningStart"></div></div><div class="table-wrap" id="planningTable"></div><div class="panel-footer">Son referencias de ventas, no cantidades a pedir. Para calcular pedidos todavía faltan inventarios utilizables, compromisos, capacidad y calendario de entrega.</div></article>
@@ -250,6 +274,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=resumen-anual"></script>
+<script type="module" src="./src/app.mjs?v=comparaciones"></script>
 </body>
 </html>

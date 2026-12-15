@@ -411,6 +411,72 @@ export function createSalesSummary(calendar = [], filters = {}) {
   return {visit,finish};
 }
 
+export function createSalesComparison(filters = {}) {
+  const {start,end,product='all'} = filters;
+  if (!start || !end || parseDate(start)!==start || parseDate(end)!==end || start>end) {
+    throw new Error('Elige un rango de fechas válido.');
+  }
+  const branches = ['001','003','002'].filter(id=>filters.branches?.includes(id));
+  if (!branches.length) throw new Error('Selecciona al menos una sucursal.');
+  const years = [...new Set(filters.years ?? [])].filter(year=>/^\d{4}$/.test(year)).sort();
+  const days = Math.round((stamp(end)-stamp(start))/DAY)+1;
+  const daily = filters.grain==='day' || (filters.grain!=='month' && days<=62);
+  if (daily && days>366) throw new Error('Para rangos de más de 366 días, selecciona la vista mensual.');
+  const monthlySlots = [];
+  for (let month=start.slice(0,7); month<=end.slice(0,7);) {
+    monthlySlots.push(month);
+    if (monthlySlots.length>360) throw new Error('Selecciona un rango mensual de hasta 30 años.');
+    if (month===end.slice(0,7)) break;
+    const year = Number(month.slice(0,4)), number = Number(month.slice(5));
+    month = number===12 ? `${String(year+1).padStart(4,'0')}-01` : `${month.slice(0,4)}-${String(number+1).padStart(2,'0')}`;
+  }
+  const periods = daily ? datesBetween(start,end) : monthlySlots;
+  const metric = filters.metric==='amount' ? 'amount' : 'kg';
+  const selected = new Set(branches), annualYears = new Set(years);
+  const trend = new Map(), annual = new Map(), products = new Map();
+
+  function visit(row) {
+    if (!selected.has(row.branch)) return;
+    const date = row.date, inRange = date>=start && date<=end;
+    const value = row[metric];
+    if (!finite(value)) return;
+    if (inRange) {
+      if (!products.has(row.code)) products.set(row.code,{code:row.code,name:row.product || row.code,branches:{},total:0});
+      const item = products.get(row.code);
+      item.branches[row.branch] = (item.branches[row.branch] ?? 0)+value;
+      item.total += value;
+    }
+    if (product!=='all' && product!==row.code) return;
+    if (inRange) {
+      const key = `${row.branch}|${daily?date:date.slice(0,7)}`;
+      trend.set(key,(trend.get(key) ?? 0)+value);
+    }
+    if (annualYears.has(date.slice(0,4))) {
+      const month = date.slice(0,7);
+      if (!annual.has(month)) annual.set(month,{value:0,days:new Set()});
+      const point = annual.get(month);
+      point.value += value;
+      point.days.add(`${row.branch}|${date}`);
+    }
+  }
+
+  function finish() {
+    return {daily,periods,branches,years,
+      trend:branches.map(branch=>periods.map(period=>trend.get(`${branch}|${period}`) ?? null)),
+      annual:years.map(year=>MONTHS.map((label,index)=>{
+        const point = annual.get(`${year}-${String(index+1).padStart(2,'0')}`);
+        return {label,value:point?.value ?? null,days:point?.days.size ?? 0};
+      })),
+      products:[...products.values()].sort((a,b)=>b.total-a.total || a.code.localeCompare(b.code,'es')).slice(0,12)};
+  }
+
+  return {visit,finish,archiveFilters:{
+    start:[start,...years.map(year=>year+'-01-01')].sort()[0],
+    end:[end,...years.map(year=>year+'-12-31')].sort().at(-1),
+    branch:branches.length===1 ? branches[0] : 'all',
+  }};
+}
+
 export function analyze(allRecords, calendar = [], filters = {}) {
   // Cache only during this synchronous analysis. Caller-owned records are not mutated.
   const ticketKeyCache = new WeakMap();

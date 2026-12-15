@@ -533,3 +533,13 @@ textarea { min-height: 90px; resize: vertical; }
   .cedis-route { break-inside: auto; }
   @page { size: A4 landscape; margin: 12mm; }
 }
+
+.comparison-branches { grid-column: 1 / -1; min-width: 0; border: 0; margin: 0; padding: 0 0 .35rem; }
+.comparison-branches legend { margin-bottom: .55rem; font-weight: 650; }
+.comparison-branches label { display: inline-flex; align-items: center; gap: .45rem; margin: 0 .85rem .35rem 0; white-space: nowrap; cursor: pointer; }
+.comparison-branches input { width: auto; min-height: auto; margin: 0; }
+.comparison-dot { width: .64rem; height: .64rem; border-radius: 50%; background: var(--branch-color); }
+.comparison-bar { display: block; height: .3rem; margin-top: .3rem; border-radius: .2rem; }
+.comparison-bar.negative { opacity: .75; border-bottom: 1px dashed currentColor; }
+.comparison-bars td:not(:first-child) { min-width: 7rem; font-variant-numeric: tabular-nums; }
+.comparison-bars button { text-align: left; white-space: normal; }

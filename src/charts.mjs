@@ -268,6 +268,7 @@ export function renderLines(element, series = [], options = {}) {
     svg.append(addTooltip(node('text',{x:x(index),y:height-17,'text-anchor':'middle',class:'axis-text'},truncate(label,13)),label));
   });
   const maps=data.map(item=>new Map(item.values.map(point=>[String(point.label),point.value])));
+  const notes=data.map(item=>new Map(item.values.filter(point=>point.detail).map(point=>[String(point.label),point.detail])));
   data.forEach((item,seriesIndex)=>{
     const color=colorOf(item.color,FALLBACK_COLORS[seriesIndex%FALLBACK_COLORS.length]);
     let segments=[],current=[];
@@ -278,7 +279,7 @@ export function renderLines(element, series = [], options = {}) {
     });
     if(current.length)segments.push(current);
     segments.forEach(segment=>{
-      if(segment.length>1)svg.append(node('polyline',{points:segment.map(point=>`${point[0]},${point[1]}`).join(' '),fill:'none',stroke:color,'stroke-width':2.7,'stroke-linejoin':'round','stroke-linecap':'round'}));
+      if(segment.length>1)svg.append(node('polyline',{points:segment.map(point=>`${point[0]},${point[1]}`).join(' '),fill:'none',stroke:color,'stroke-width':2.7,'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':item.dash || 'none'}));
       segment.forEach(([px,py,value,label])=>{
         const dot=node('circle',{cx:px,cy:py,r:labels.length>60?2.4:3.7,fill:color,stroke:'#26262A','stroke-width':1.5});
         svg.append(dot);
@@ -289,7 +290,10 @@ export function renderLines(element, series = [], options = {}) {
   labels.forEach((label,index)=>{
     const from=Math.max(left,x(index)-step/2),to=Math.min(width-right,x(index)+step/2);
     svg.append(mark(node('rect',{x:from,y:top,width:to-from,height:height-top-bottom,fill:'transparent'}),
-      label,data.map((item,i)=>`${item.label??`Serie ${i+1}`} · ${formatValue(maps[i].get(label),opts)}`)));
+      label,data.map((item,i)=>{
+        const detail=notes[i].get(label);
+        return `${item.label??`Serie ${i+1}`} · ${formatValue(maps[i].get(label),opts)}${detail?' · '+detail:''}`;
+      })));
   });
   addLegend(figure,data);
   figure.append(accessibleTable(['Periodo',...data.map((item,index)=>String(item.label??`Serie ${index+1}`))],labels.map(label=>[label,...maps.map(map=>formatValue(map.get(label),opts))])));

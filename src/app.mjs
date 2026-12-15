@@ -5,7 +5,8 @@ import {validateBackup} from './backup.mjs';
 import {productPareto,renderBars,renderLines,renderPareto} from './charts.mjs?v=pareto';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
-import {createArchiveClient} from './archive-client.mjs?v=resumen-anual';
+import {createArchiveClient} from './archive-client.mjs?v=comparaciones';
+import {bindComparisons} from './comparison-view.mjs?v=comparaciones';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
 import {bindCedis,bindOperations} from './operations-view.mjs?v=revision-piso';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
@@ -29,6 +30,7 @@ const descriptors={
  resumen:['EL PANORAMA DE TU OPERACIÓN','Cada sucursal, mejor preparada.','Encuentra el ritmo de tus ventas y prepara las próximas decisiones.'],
  patrones:['DIRECCIÓN Y ANÁLISIS','Conoce el ritmo de la venta.','Días, meses y fechas que ayudan a preparar la operación.'],
  productos:['PRODUCTOS Y PRESENTACIONES','Cada producto cuenta una historia.','Consulta kilos, importes y presentaciones con el histórico seleccionado.'],
+ comparaciones:['DIRECCIÓN Y ANÁLISIS','Comparaciones','Compara sucursales, productos y años con el histórico de Facturas.'],
  planeacion:['JEFES DE PISO','Prepara los próximos días.','Referencias de venta para cada sucursal a partir de días comparables.'],
  calendario:['CONTEXTO DE LA OPERACIÓN','Las fechas también cuentan.','Distingue cierres conocidos, temporadas y fechas importantes.'],
  antecedentes:['ANTECEDENTES','Facturas','Consulta la cobertura de las facturas que alimentan ventas y productos.'],
@@ -45,6 +47,7 @@ let state=null,analysis=null,pendingImport=null,toastTimer=null,saveSequence=0,p
 let historyCache=null,historyRecords=null,historySources=null;
 const navigation=bindNavigation();
 const archiveClient=createArchiveClient();
+const comparisonView=bindComparisons({getState:()=>state,getHistory,archiveClient});
 const notesView=bindNotesView({getCalendar:()=>state?.calendar || []});
 const cedisView=bindCedis();
 const operationsView=bindOperations({
@@ -87,7 +90,8 @@ function updateDatasetChrome(){
 }
 function refresh(recompute=true){
  if(!state)return;
- const f=filters(),view=currentView(),operations=orderViews.includes(view),independent=operations||['antecedentes','notas','calendario','cedis'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
+ const f=filters(),view=currentView(),operations=orderViews.includes(view),independent=operations||['antecedentes','notas','calendario','cedis','comparaciones'].includes(view);const invalid=f.start&&f.end&&f.start>f.end;
+ if(view!=='comparaciones')comparisonView.close();
  $('filterError').hidden=independent||!invalid;
  if(invalid&&!independent){$('filterError').textContent='La fecha inicial debe ser igual o anterior a la fecha final.';return;}
  const d=descriptors[view];$('pageEyebrow').textContent=d[0];$('pageTitle').textContent=d[1];$('pageDescription').textContent=d[2];
@@ -121,7 +125,7 @@ function refresh(recompute=true){
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
  $('planningStart').value=f.planningStart||analysis?.meta.planningStart||'';
- if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes'){renderData();setInvoiceComparison();}else if(view==='cedis')void cedisView.open();else void operationsView.open({section:view,branch:orderBranchRoutes.get(location.hash)});
+ if(view==='resumen')renderSummary();else if(view==='patrones')renderPatterns();else if(view==='productos')renderProducts();else if(view==='comparaciones')void comparisonView.open();else if(view==='planeacion')renderPlanning();else if(view==='calendario')renderCalendar();else if(view==='antecedentes'){renderData();setInvoiceComparison();}else if(view==='cedis')void cedisView.open();else void operationsView.open({section:view,branch:orderBranchRoutes.get(location.hash)});
 }
 
 let comparisonState = null;
