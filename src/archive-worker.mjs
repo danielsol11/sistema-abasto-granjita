@@ -1,9 +1,9 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze } from './engine.mjs?v=notas-1';
+import { inferMapping, normalizeRows, analyze, createSalesSummary } from './engine.mjs?v=resumen-anual';
 import { validateBackup } from './backup.mjs';
 import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
-import { getActiveArchive, beginArchiveImport, stageArchiveRecords, commitArchiveImport, abortArchiveImport, queryArchiveRecords, iterateArchiveRecords, clearActiveArchive, useNotesArchive } from './archive.mjs?v=pedidos-2';
+import { getActiveArchive, beginArchiveImport, stageArchiveRecords, commitArchiveImport, abortArchiveImport, queryArchiveRecords, scanArchiveRecords, iterateArchiveRecords, clearActiveArchive, useNotesArchive } from './archive.mjs?v=resumen-anual';
 
 const BATCH_SIZE = 2000;
 const QUERY_LIMIT = 200000;
@@ -110,7 +110,7 @@ function backupHeader(value) {
   return {expected,sources,context:contextOf(value.calendar ?? value.metadata.calendar ?? [],value.filters ?? value.metadata.filters)};
 }
 
-const DEFAULT_SERVICES = { inspectCSV,hashFile,streamCSV,inferMapping,normalizeRows,analyze,validateBackup,getActiveArchive,beginArchiveImport,stageArchiveRecords,commitArchiveImport,abortArchiveImport,queryArchiveRecords,iterateArchiveRecords,clearActiveArchive };
+const DEFAULT_SERVICES = { inspectCSV,hashFile,streamCSV,inferMapping,normalizeRows,analyze,validateBackup,getActiveArchive,beginArchiveImport,stageArchiveRecords,commitArchiveImport,abortArchiveImport,queryArchiveRecords,scanArchiveRecords,iterateArchiveRecords,clearActiveArchive };
 
 /** Dependency overrides support deterministic tests without opening a database. */
 export function createArchiveWorkerHandler(overrides = {}) {
@@ -352,6 +352,14 @@ export function createArchiveWorkerHandler(overrides = {}) {
       else if (command === 'coverage') {
         const active = await services.getActiveArchive();
         result = summarizeArchiveSources(active?.sources || [],{year:payload.year ?? 'all',branch:payload.branch ?? 'all'});
+      } else if (command === 'sales-summary') {
+        const active = await services.getActiveArchive();
+        if (!active) throw new Error('No hay antecedentes archivados para consultar.');
+        const summary = createSalesSummary(payload.calendar ?? active.calendar ?? [],payload.filters);
+        await services.scanArchiveRecords(active,payload.filters || {},summary.visit,{signal:job.controller.signal,
+          onProgress:value => progress({phase:'query',rows:value.matched})});
+        checkAbort(job.controller.signal);
+        result = summary.finish();
       } else if (command === 'query') {
         const limit = payload.limit ?? QUERY_LIMIT;
         if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_LIMIT) throw new Error(`Selecciona un límite de consulta entre 1 y ${QUERY_LIMIT.toLocaleString('es-MX')} registros.`);

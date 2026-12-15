@@ -5,7 +5,7 @@ import {validateBackup} from './backup.mjs';
 import {productPareto,renderBars,renderLines,renderPareto} from './charts.mjs?v=pareto';
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
-import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
+import {createArchiveClient} from './archive-client.mjs?v=resumen-anual';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
 import {bindCedis,bindOperations} from './operations-view.mjs?v=revision-piso';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
@@ -109,13 +109,14 @@ function refresh(recompute=true){
  $('archiveQueryNotice').hidden=independent||!state.archive;
  navigation.closeMobile({restoreFocus:false});
  if(state.archive&&!independent){
-  const key=JSON.stringify([state.archive.id,f,state.calendar]);
-  if(key!==archiveQueryKey||(recompute&&!archiveQueryPending)||(!analysis&&!archiveQueryPending&&!archiveQueryError))scheduleArchiveQuery(f,key);
+  const summary=view==='resumen';
+  const key=JSON.stringify([state.archive.id,f,state.calendar,summary]);
+  if(key!==archiveQueryKey||(recompute&&!archiveQueryPending)||(!analysis&&!archiveQueryPending&&!archiveQueryError))scheduleArchiveQuery(f,key,summary);
   if(archiveQueryPending||archiveQueryError||!analysis){
    document.querySelectorAll('.view').forEach(el=>el.hidden=true);
    $('archiveQueryText').textContent=archiveQueryError||'Consultando el periodo seleccionado sin cargar todo el histórico en memoria…';return;
   }
-  $('archiveQueryText').textContent=`${fmt(analysis.summary.rows)} registros en la consulta. El histórico completo contiene ${fmt(getHistory().summary.rows)}. Puedes cambiar el periodo. Cada consulta admite hasta 200,000 registros.`;
+  $('archiveQueryText').textContent=`${fmt(analysis.summary.rows)} registros en la consulta. ${summary?'Se incluyó todo el rango seleccionado.':'Esta vista admite hasta 200,000 registros por consulta.'}`;
  }else if(independent){if(recompute)analysis=null;}else if(recompute||!analysis)analysis=analyze(state.records,state.calendar,f);
  const period=independent?{start:getHistory().summary.first,end:getHistory().summary.last}:analysis.meta;
  $('dataPeriod').textContent=period.start&&period.end?'Periodo: '+dateText(period.start)+' – '+dateText(period.end):'Sin registros en la selección';
@@ -191,11 +192,14 @@ $('invoiceCompare').addEventListener('submit',async event=>{
   if (comparisonJob===job && error.name!=='AbortError') info.textContent=error.message;
  } finally {if(comparisonJob===job)comparisonJob=null;}
 });
-function scheduleArchiveQuery(f,key){
+function scheduleArchiveQuery(f,key,summary){
  archiveQueryController?.abort();archiveQueryController=new AbortController();
  const sequence=++archiveQuerySequence,datasetId=state.archive.id;
  archiveQueryKey=key;archiveQueryError='';archiveQueryPending=true;analysis=null;
- archiveClient.request('query',{filters:f,calendar:state.calendar,limit:200000},{signal:archiveQueryController.signal}).then(result=>{
+ archiveClient.request(summary?'sales-summary':'query',{filters:f,calendar:state.calendar,limit:200000},{signal:archiveQueryController.signal,
+  onProgress:progress=>{
+   if(summary&&sequence===archiveQuerySequence&&currentView()==='resumen')$('archiveQueryText').textContent=`Consolidando el periodo… ${fmt(progress.rows)} registros incluidos hasta ahora.`;
+  }}).then(result=>{
   if(sequence!==archiveQuerySequence||state.archive?.id!==datasetId)return;
   analysis=result;archiveQueryPending=false;refresh(false);
  }).catch(error=>{if(sequence!==archiveQuerySequence)return;archiveQueryPending=false;archiveQueryError=error.message||'No se pudo consultar el histórico. Reduce el periodo e intenta de nuevo.';refresh(false);});

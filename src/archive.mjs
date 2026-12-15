@@ -405,48 +405,71 @@ function compileFilters(filters = {}) {
 export async function queryArchiveRecords(metadata, filters = {}, { limit = ARCHIVE_QUERY_LIMIT, signal, onProgress } = {}) {
   positive(limit, 'El límite de consulta');
   if (limit > ARCHIVE_QUERY_LIMIT) throw archiveError('La consulta interactiva permite hasta 200,000 renglones. Reduce el periodo o exporta el histórico por bloques.', 'ARCHIVE_QUERY_LIMIT');
-  const ids = sourceIds(metadata), compiled = compileFilters(filters), result = [];
-  let scanned = 0, completedSources = 0;
-  const progress = done => onProgress?.({ rowsRead: scanned, scanned, matched: result.length, completedSources, totalSources: ids.length, done });
+  const result = [];
+  await scanArchiveRecords(metadata, filters, record => {
+    if (result.length >= limit) throw archiveError(`La selección supera ${limit.toLocaleString('es-MX')} renglones. Reduce el periodo, la sucursal o el producto. No se muestran cifras parciales.`, 'ARCHIVE_QUERY_LIMIT');
+    result.push(record);
+  }, {signal,onProgress});
+  return result;
+}
+
+export async function scanArchiveRecords(metadata, filters, visit, {signal,onProgress}={}) {
+  const ids = sourceIds(metadata), compiled = compileFilters(filters);
+  let scanned = 0, matched = 0, completedSources = 0;
+  const progress = done => onProgress?.({ rowsRead: scanned, scanned, matched, completedSources, totalSources: ids.length, done });
   checkAbort(signal);
-  if (!compiled.possible) { progress(true); return []; }
+  if (!compiled.possible) { progress(true); return; }
   for (const storageId of ids) {
     checkAbort(signal);
     await transaction(['records'], 'readonly', (tx, context) => {
-      const range = IDBKeyRange.bound([storageId, compiled.start], [storageId, compiled.end]);
       const index = tx.objectStore('records').index('storageDate');
       const collect = record => {
         scanned++;
         if (compiled.test(record)) {
-          if (result.length >= limit) throw archiveError(`La selección supera ${limit.toLocaleString('es-MX')} renglones. Reduce el periodo, la sucursal o el producto. No se muestran cifras parciales.`, 'ARCHIVE_QUERY_LIMIT');
-          result.push(record);
+          visit(record);
+          matched++;
         }
       };
-      const scan = () => {
+      const scanDay = (range, done) => {
         const request = index.openCursor(range);
         request.onsuccess = context.guard(() => {
           checkAbort(signal);
           const cursor = request.result;
-          if (!cursor) return;
+          if (!cursor) {done();return;}
           collect(cursor.value.record);
           if (scanned % 1000 === 0) progress(false);
           cursor.continue();
         });
       };
-      if (compiled.start === compiled.end) {
+      const readDay = (key,done) => {
         const size = 20_000;
+        const range = IDBKeyRange.only(key);
         const batch = index.getAll(range,size);
         batch.onsuccess = context.guard(() => {
           checkAbort(signal);
-          if (batch.result.length === size) { scan(); return; }
+          if (batch.result.length === size) {scanDay(range,done);return;}
           for (const {record} of batch.result) collect(record);
+          progress(false);
+          done();
         });
-      } else scan();
+      };
+      const nextDay = (date, exclude) => {
+        checkAbort(signal);
+        if (exclude && date === compiled.end) return;
+        const range = IDBKeyRange.bound([storageId,date],[storageId,compiled.end],exclude);
+        const request = index.openKeyCursor(range);
+        request.onsuccess = context.guard(() => {
+          const key = request.result?.key;
+          if (key) readDay(key,()=>nextDay(key[1],true));
+        });
+      };
+      if (compiled.start === compiled.end) readDay([storageId,compiled.start],()=>{});
+      else nextDay(compiled.start,false);
     }, { signal });
     completedSources++;
     progress(false);
   }
-  checkAbort(signal); progress(true); return result;
+  checkAbort(signal); progress(true);
 }
 
 export async function* iterateArchiveRecords(metadata, { batchSize = 2000, signal } = {}) {

@@ -342,6 +342,75 @@ function datesBetween(start, end) {
   return Array.from({ length: count }, (_, i) => addDays(start, i));
 }
 
+// The archive sends matching rows once. Only grouped measures, names and folio keys are retained.
+export function createSalesSummary(calendar = [], filters = {}) {
+  const entries = calendarEntries(calendar), days = new Map(), products = new Map();
+  const measures = () => ({rows:0,kg:null,amount:null,missingKgRows:0,missingAmountRows:0});
+  const getGroup = (groups,key,initialize) => {
+    if (!groups.has(key)) groups.set(key,initialize());
+    return groups.get(key);
+  };
+  function add(target, source) {
+    target.rows += source.rows;
+    target.missingKgRows += source.missingKgRows;
+    target.missingAmountRows += source.missingAmountRows;
+    for (const metric of ['kg','amount']) {
+      if (finite(source[metric])) target[metric] = (target[metric] ?? 0) + source[metric];
+    }
+  }
+  function visit(record) {
+    const {date,branch,code,product,ticket,kg,amount} = record;
+    const line = {rows:1,kg,amount,missingKgRows:Number(!finite(kg)),missingAmountRows:Number(!finite(amount))};
+    const day = getGroup(days,`${date}|${branch}`,()=>({...measures(),date,branch,ticketRows:0,tickets:new Set()}));
+    const item = getGroup(products,code,()=>({...measures(),code,names:new Map()}));
+    add(day,line);
+    add(item,line);
+    item.names.set(product,(item.names.get(product) ?? 0)+1);
+    if (ticket) {day.ticketRows++;day.tickets.add(ticket);}
+  }
+  function finish() {
+    const totals = measures(), allDates = new Set(), months = new Map(), branches = new Map();
+    const weekdays = WEEKDAYS.map(label=>({...measures(),label,days:0,kgDays:0,amountDays:0}));
+    let ticketCount = 0, ticketRows = 0;
+    for (const day of days.values()) {
+      allDates.add(day.date);
+      ticketRows += day.ticketRows;
+      ticketCount += day.tickets.size;
+      add(totals,day);
+      add(getGroup(months,day.date.slice(0,7),measures),day);
+      const branch = getGroup(branches,day.branch,()=>({...measures(),dates:new Set()}));
+      branch.dates.add(day.date);
+      add(branch,day);
+      if (isClosed(day.date,day.branch,entries)) continue;
+      const group = weekdays[weekday(day.date)];
+      add(group,day);
+      group.days++;
+      if (finite(day.kg)) group.kgDays++;
+      if (finite(day.amount)) group.amountDays++;
+    }
+    const dates = [...allDates].sort();
+    const start = parseDate(filters.start || filters.dateFrom) || dates[0] || null;
+    const end = parseDate(filters.end || filters.dateTo) || dates.at(-1) || null;
+    const range = datesBetween(start,end), selected = normalizeBranch(filters.branch);
+    const coverage = BRANCHES.filter(branch=>!selected || branch.id===selected).map(({id,name,color})=>{
+      const {dates:seen=new Set(),...values} = branches.get(id) ?? measures();
+      const observed = [...seen].sort(), closed = new Set(range.filter(date=>isClosed(date,id,entries)));
+      return {...values,branch:id,name,color,first:observed[0] ?? null,last:observed.at(-1) ?? null,
+        days:seen.size,closedDays:closed.size,missingDates:range.filter(date=>!seen.has(date) && !closed.has(date)).length};
+    });
+    const monthly = [...months.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([month,values])=>({
+      ...values,date:month+'-01',year:Number(month.slice(0,4)),month:Number(month.slice(5)),
+    }));
+    return {meta:{start,end},summary:{...totals,dates:dates.length,branches:branches.size,products:products.size,
+      operations:ticketRows && ticketRows===totals.rows ? ticketCount : null,ticketCount},monthly,coverage,
+      weekdays:weekdays.map(group=>({...group,avgKg:group.kgDays ? group.kg/group.kgDays : null,
+        avgAmount:group.amountDays ? group.amount/group.amountDays : null})),
+      products:[...products.values()].map(({names,...item})=>({...item,
+        product:[...names].sort((a,b)=>b[1]-a[1])[0]?.[0] || item.code}))};
+  }
+  return {visit,finish};
+}
+
 export function analyze(allRecords, calendar = [], filters = {}) {
   // Cache only during this synchronous analysis. Caller-owned records are not mutated.
   const ticketKeyCache = new WeakMap();

@@ -62,7 +62,7 @@ La lectura por ruta no está disponible al abrir el HTML con doble clic ni en Gi
 
 ## Exportes grandes
 
-Selecciona los CSV o TSV grandes con **Seleccionar archivos de ventas**. El navegador revisa el formato y guarda los datos por bloques, con avance y opción de cancelar. El límite de 64 MB se mantiene en Excel y en la lectura por ruta local. Para agregar Excel a un histórico por bloques, guárdalo como CSV. Antecedentes muestra la cobertura completa y las vistas de análisis admiten hasta 200,000 registros por consulta. Si el periodo es demasiado amplio, acótalo por fecha, sucursal o producto.
+Selecciona los CSV o TSV grandes con **Seleccionar archivos de ventas**. El navegador revisa el formato y guarda los datos por bloques, con avance y opción de cancelar. El límite de 64 MB se mantiene en Excel y en la lectura por ruta local. Para agregar Excel a un histórico por bloques, guárdalo como CSV. Antecedentes muestra la cobertura completa. Resumen general consolida todo el rango elegido sin el tope de 200,000 registros. Las demás vistas de análisis detallado conservan ese límite por consulta. Si el periodo es demasiado amplio en esas vistas, acótalo por fecha, sucursal o producto.
 
 Si necesitas preparar un exporte con muchas columnas, la utilidad local conserva el original:
 

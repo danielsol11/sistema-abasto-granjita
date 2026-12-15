@@ -29,6 +29,10 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   assert.equal((await request('coverage', { year: '2026' })).summary.rows, 1);
   const result = await request('query', { filters: { start: '2026-01-01', end: '2026-01-01' } });
   assert.equal(result.summary.kg, 3);
+  const summary = await request('sales-summary', { filters: { branch:'001',start:'2025-01-01',end:'2026-01-01' } });
+  assert.equal(summary.summary.kg, 6);
+  assert.equal(summary.summary.operations, 2);
+  assert.deepEqual(summary.monthly.map(row => [row.date,row.kg]),[['2025-01-01',3],['2026-01-01',3]]);
   assert.equal(result.records[0].hour, 0);
   assert.deepEqual(await request('order-days', {
     branch:'001',archiveId:active.id,dates:['2025-01-01','2026-01-01','2026-01-02'],
@@ -46,4 +50,25 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   const restored = await request('restore', { file: new File([backup], 'respaldo.jsonl') });
   assert.notEqual(restored.id, active.id);
   assert.equal(restored.history.summary.rows, 2);
+});
+
+test('el resumen de archivo incluye más de 200 mil renglones y deduplica folios por sucursal y fecha', async () => {
+  const row = {date:'2025-01-10',branch:'001',code:'A',product:'Producto A',kg:2,amount:4,ticket:'F1'};
+  const handle = createArchiveWorkerHandler({ getActiveArchive:async()=>({}),
+    scanArchiveRecords:async (active,filters,visit)=>{
+      for (let index=0;index<200001;index++) visit(row);
+      visit({...row,date:'2025-01-11',kg:null});
+      visit({...row,branch:'003',kg:3});
+    },
+  });
+  let result;
+  await handle({id:1,command:'sales-summary',payload:{calendar:[{branch:'001',type:'cierre',start:'2025-01-10',end:'2025-01-10'}]}},message=>{
+    if (message.type==='result') result=message.result;
+  });
+  assert.equal(result.summary.rows,200003);
+  assert.equal(result.summary.kg,400005);
+  assert.equal(result.summary.operations,3);
+  assert.equal(result.summary.missingKgRows,1);
+  assert.equal(result.weekdays[4].avgKg,3);
+  assert.equal(result.products[0].kg,400005);
 });
