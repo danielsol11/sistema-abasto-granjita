@@ -192,7 +192,7 @@
           </div>
         </article>
         <article class="panel" id="opsDraftPanel">
-          <div class="panel-header"><div><h2 class="panel-title" id="opsDraftTitle">Pedido editable</h2><p class="panel-description">Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
+          <div class="panel-header"><div><h2 class="panel-title" id="opsDraftTitle">Pedido editable</h2><p class="panel-description" id="opsDraftDescription">Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.</p></div><span class="badge muted" id="opsApproval">En borrador</span></div>
           <div class="panel-body" data-edit-only><button class="btn secondary small" id="opsAddProduct" type="button">Agregar producto</button></div>
           <div class="table-wrap" id="opsLines"></div>
           <section class="panel-body" id="opsProductDetails" aria-labelledby="opsProductMode" hidden>
@@ -210,12 +210,13 @@
             <p class="form-help">El mínimo cubre la venta habitual más los pedidos extraordinarios o los compromisos confirmados más el mostrador adicional, lo que sea mayor. El faltante descuenta la existencia y lo que llega a tiempo.</p>
           </section>
           <div class="panel-body" id="opsReviewPanel">
-            <h3>Lista para el Frío</h3>
+            <h3>Pedido final para el Frío</h3>
+            <p class="form-help" id="opsReviewHelp" role="status"></p>
             <p id="opsPending" class="form-help"></p>
             <div id="opsFinalLines" class="table-wrap"></div>
             <form id="opsReview" class="field-grid">
               <div class="form-field"><label for="opsReviewer">Jefe de piso que autoriza</label><input id="opsReviewer" name="reviewer" required maxlength="100"></div>
-              <div class="toolbar"><button class="btn primary" id="opsApprove" type="submit">Autorizar pedido</button><button class="btn secondary" id="opsExport" type="button" disabled>Descargar pedido autorizado</button></div>
+              <div class="toolbar"><button class="btn primary" id="opsApprove" type="submit">Autorizar pedido</button><button class="btn secondary" id="opsExport" type="button" disabled>Descargar CSV para el Frío</button></div>
             </form>
           </div>
           <div class="panel-footer ops-unit-reference">
@@ -249,6 +250,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=tarimas"></script>
+<script type="module" src="./src/app.mjs?v=revision-piso"></script>
 </body>
 </html>

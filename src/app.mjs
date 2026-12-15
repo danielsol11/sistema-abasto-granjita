@@ -7,7 +7,7 @@ import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=abasto-3';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=tarimas';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=revision-piso';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);
@@ -35,7 +35,7 @@ const descriptors={
  notas:['ANTECEDENTES','Notas de venta (horas)','Consulta a qué horas se registran las ventas por sucursal.'],
  pedidos:['ABASTO','Pedidos','Planea el surtido por sucursal y revisa el histórico detrás del pedido.'],
  'call-center':['ABASTO','Call center','Captura pedidos y horas de recolección para alimentar el borrador de la sucursal.'],
- 'jefes-piso':['ABASTO','Jefes de piso','Confirma existencias, revisa los compromisos y autoriza el pedido para el Frío.'],
+ 'jefes-piso':['ABASTO','Jefes de piso','Elige la sucursal y la fecha de entrega. Aquí revisas y autorizas el mismo borrador que ves en Pedidos.'],
  cedis:['ABASTO','Consolidado CEDIS','Consulta los kilos autorizados para cargar las rutas de México y Calpulalpan.']
 };
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',trend:'<path d="M4 19V5m0 14h16M7 14l4-4 4 2 5-7"/>',box:'<path d="M12 3l9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 6h8"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 10v7m0-11v1"/>',plus:'<path d="M12 4v16M4 12h16"/>',reset:'<path d="M4 11a8 8 0 1 1 1 5M4 4v7h7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};

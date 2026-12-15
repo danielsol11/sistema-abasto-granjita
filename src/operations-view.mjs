@@ -204,6 +204,13 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     get('opsPending').textContent = pending
       ? `${pending} productos con existencia pendiente. El total es parcial hasta confirmar los kilos físicos.`
       : `${finalLines.length} productos · ${kg(sum(finalLines,'kg'))} kg para surtir`;
+    get('opsReviewHelp').textContent = !active || busy ? 'Espera a que se cargue el borrador.'
+      : isClosed() ? 'La sucursal tiene un cierre registrado en la fecha de entrega.'
+      : approved ? 'Descarga el CSV y compártelo con el Frío por el canal habitual.'
+      : pending ? 'Para autorizar, abre Editar producto y captura los kilos físicos de cada producto pendiente. Si no hay, captura 0.'
+      : lines.some(line => line.underCommitted) ? 'Para autorizar, corrige los ajustes que dejan pedidos de clientes sin cubrir.'
+      : !finalLines.length ? 'La autorización se habilita cuando hay al menos un producto con kilos por pedir.'
+      : 'Escribe el nombre de quien revisó el pedido y selecciona Autorizar pedido. Luego descarga el CSV para compartirlo con el Frío.';
     get('opsFinalLines').innerHTML = table(['Código','Producto','Kilos que se piden'],
       finalLines.map(line => [escape(line.code),escape(line.name),kg(line.kg)]),'Todavía no hay faltantes listos para surtir.');
     renderForecast(lines,active ? order.forecast : null);
@@ -290,7 +297,10 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     get('opsForecastPanel').hidden = section !== 'pedidos';
     get('opsDraftPanel').hidden = section === 'call-center';
     get('opsReviewPanel').hidden = section !== 'jefes-piso';
-    get('opsDraftTitle').textContent = section === 'jefes-piso' ? 'Pedido para autorizar' : 'Pedido editable';
+    get('opsDraftTitle').textContent = section === 'jefes-piso' ? 'Revisar el borrador' : 'Pedido editable';
+    get('opsDraftDescription').textContent = section === 'jefes-piso'
+      ? 'En Editar producto confirma los kilos físicos disponibles. Revisa la columna Por pedir y, al pie, la lista que autorizarás.'
+      : 'Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.';
     const wanted = selection();
     if (reset) {
       resetRequest();
