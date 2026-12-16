@@ -6,7 +6,7 @@ import {productPareto,renderBars,renderLines,renderPareto} from './charts.mjs?v=
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=comparaciones-productos';
-import {bindComparisons} from './comparison-view.mjs?v=comparaciones-productos';
+import {bindComparisons} from './comparison-view.mjs?v=variacion-mensual';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
 import {bindCedis,bindOperations} from './operations-view.mjs?v=revision-piso';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';

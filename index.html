@@ -108,7 +108,7 @@
         </article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Evolución de ventas por sucursal</h2><p class="panel-description" id="comparisonTrendPeriod"></p></div></div><div class="panel-body chart chart-tall" id="comparisonTrend"></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Productos por sucursal</h2><p class="panel-description">Sin selección aparecen los 12 principales. Pulsa un producto para agregarlo a la comparación.</p></div></div><div class="table-wrap" id="comparisonProducts"></div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">El mismo mes por sucursal</h2><p class="panel-description">La diferencia resta el año anterior al más reciente. Las fechas sin registros quedan como «Sin dato».</p></div><div class="form-field"><label for="comparisonMonth">Mes que quieres comparar</label><select id="comparisonMonth"></select></div></div><div class="table-wrap" id="comparisonMonthTable"></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">El mismo mes por sucursal</h2><p class="panel-description">La variación se calcula sobre la venta del año anterior. «Sin dato» indica que falta información y «Sin base» que la venta del año anterior fue cero o negativa.</p></div><div class="form-field"><label for="comparisonMonth">Mes que quieres comparar</label><select id="comparisonMonth"></select></div></div><div class="table-wrap" id="comparisonMonthTable"></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comparación de años, mes a mes</h2><p class="panel-description">Cada línea suma las sucursales seleccionadas para el producto de la gráfica.</p><p class="form-help" id="comparisonYearStatus" role="status"></p></div></div><div class="panel-body chart chart-tall" id="comparisonYearChart"></div></article>
       </section>
       <section class="view" id="view-planeacion" aria-label="Planeación de piso" hidden>
@@ -277,6 +277,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=comparaciones-productos"></script>
+<script type="module" src="./src/app.mjs?v=variacion-mensual"></script>
 </body>
 </html>

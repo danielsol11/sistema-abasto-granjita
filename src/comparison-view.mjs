@@ -5,6 +5,7 @@ const comparisonBranches = new Map(BRANCHES.map(branch=>[branch.id,branch]));
 const comparisonDashes = {'001':'none','003':'8 4','002':'2 4'};
 const comparisonNumber = new Intl.NumberFormat('es-MX',{maximumFractionDigits:1});
 const comparisonMoney = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
+const comparisonPercent = new Intl.NumberFormat('es-MX',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
 const comparisonMonth = new Intl.DateTimeFormat('es-MX',{month:'long',timeZone:'UTC'});
 
 export function bindComparisons({getState,getHistory,archiveClient}) {
@@ -124,7 +125,7 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
     const table=document.createElement('table');
     table.className='data-table';
     const heading=table.createTHead().insertRow();
-    for (const text of ['Producto','Sucursal',...result.years,...(result.years.length===2?['Diferencia']:[])]) {
+    for (const text of ['Producto','Sucursal',...result.years,...(result.years.length===2?['Diferencia','Variación %']:[])]) {
       const cell=document.createElement('th');
       cell.scope='col';
       cell.textContent=text;
@@ -141,6 +142,8 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
         if (values.length===2) {
           const change=values[1]-values[0];
           row.insertCell().textContent=Number.isFinite(change)?(change>0?'+':'')+format(change):'Sin dato';
+          row.insertCell().textContent=!Number.isFinite(change) ? 'Sin dato'
+            : values[0]>0 ? comparisonPercent.format(change/values[0]) : 'Sin base';
         }
       }
     }
