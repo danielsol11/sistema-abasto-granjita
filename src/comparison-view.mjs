@@ -16,6 +16,7 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
   const month = get('comparisonMonth');
   const productFields = ['comparisonProduct','comparisonProductB','comparisonProductC'].map(get);
   let history, active, annualResult, renderedRange = '', renderedYears = '';
+  let variationOrder = 0;
 
   for (let index=0;index<12;index++) month.add(new Option(comparisonMonth.format(Date.UTC(2025,index,1)),String(index)));
 
@@ -125,13 +126,15 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
     const table=document.createElement('table');
     table.className='data-table';
     const heading=table.createTHead().insertRow();
-    for (const text of ['Producto','Sucursal',...result.years,...(result.years.length===2?['Diferencia','Variación %']:[])]) {
+    const hasVariation=result.years.length===2;
+    for (const text of ['Producto','Sucursal',...result.years,...(hasVariation?['Diferencia']:[])]) {
       const cell=document.createElement('th');
       cell.scope='col';
       cell.textContent=text;
       heading.append(cell);
     }
     const body=table.createTBody();
+    const variations=[];
     for (const group of result.series) {
       for (const id of result.branches) {
         const values=group.annual.map(points=>points[Number(month.value)].branches[id]);
@@ -139,15 +142,18 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
         row.insertCell().textContent=productTitle(group.code);
         row.insertCell().textContent=comparisonBranches.get(id).name;
         for (const value of values) row.insertCell().textContent=showValue(value);
-        if (values.length===2) {
+        if (hasVariation) {
           const change=values[1]-values[0];
           row.insertCell().textContent=Number.isFinite(change)?(change>0?'+':'')+format(change):'Sin dato';
           const variation=row.insertCell();
           if (!Number.isFinite(change) || values[0]<=0) {
             variation.textContent=Number.isFinite(change)?'Sin base':'Sin dato';
+            variations.push({row,rate:null});
             continue;
           }
-          const parts=comparisonPercent.formatToParts(change/values[0]);
+          const rate=change/values[0];
+          variations.push({row,rate});
+          const parts=comparisonPercent.formatToParts(rate);
           const value=document.createElement('strong');
           value.textContent=parts.map(part=>part.value).join('');
           if (parts.some(part=>part.type==='plusSign')) value.className='text-positive';
@@ -155,6 +161,25 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
           variation.append(value);
         }
       }
+    }
+    if (hasVariation) {
+      const cell=document.createElement('th');
+      cell.scope='col';
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='btn ghost small';
+      const updateOrder=()=>{
+        cell.setAttribute('aria-sort',variationOrder>0?'ascending':variationOrder<0?'descending':'none');
+        button.textContent='Variación % '+(variationOrder>0?'↑':variationOrder<0?'↓':'↕');
+        button.title=variationOrder<0?'Ordenar de menor a mayor variación':'Ordenar de mayor a menor variación';
+        if (variationOrder===0) return;
+        const ordered=variations.filter(item=>item.rate!==null).sort((a,b)=>variationOrder*(a.rate-b.rate));
+        body.append(...[...ordered,...variations.filter(item=>item.rate===null)].map(item=>item.row));
+      };
+      button.addEventListener('click',()=>{variationOrder=variationOrder<0?1:-1;updateOrder();});
+      updateOrder();
+      cell.append(button);
+      heading.append(cell);
     }
     target.append(table);
   }
