@@ -45,6 +45,12 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   const annualOnly=await request('sales-comparison',{filters:{branches:['001'],years:['2025','2026'],scope:'years'}});
   assert.deepEqual(annualOnly.annual.map(months=>months[0].value),[3,3]);
   assert.deepEqual(annualOnly.products,[]);
+  const multi=await request('sales-comparison',{filters:{branches:['001','003'],products:['A1','A2','A3'],years:['2025','2026'],scope:'years'}});
+  assert.deepEqual(multi.series.map(item=>item.code),['A1','A2','A3']);
+  assert.deepEqual(multi.series.map(item=>item.annual.map(months=>months[0].branches['001'])),[[3,undefined],[undefined,3],[undefined,undefined]]);
+  assert.deepEqual(multi.series.map(item=>item.annual[0][0].branches['003']),[undefined,undefined,undefined]);
+  const multiPeriod=await request('sales-comparison',{filters:{branches:['001'],products:['A1','A2'],start:'2025-01-01',end:'2026-01-01',grain:'month'}});
+  assert.deepEqual(multiPeriod.series.map(item=>[item.trend[0][0],item.trend[0][12]]),[[3,null],[null,3]]);
   assert.equal(result.records[0].hour, 0);
   assert.deepEqual(await request('order-days', {
     branch:'001',archiveId:active.id,dates:['2025-01-01','2026-01-01','2026-01-02'],

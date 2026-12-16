@@ -434,48 +434,54 @@ export function createSalesComparison(filters = {}) {
   const periods = annualOnly ? [] : daily ? datesBetween(start,end) : monthlySlots;
   const metric = filters.metric==='amount' ? 'amount' : 'kg';
   const selected = new Set(branches), annualYears = new Set(years);
-  const trend = new Map(), annual = new Map(), products = new Map();
+  const codes = [...new Set((filters.products ?? [product]).filter(code=>typeof code==='string' && code && code!=='all'))].slice(0,3);
+  const groups = new Map((codes.length ? codes : [null]).map(code=>[code,{trend:new Map(),annual:new Map()}]));
+  const products = new Map();
 
   function visit(row) {
     if (!selected.has(row.branch)) return;
     const date = row.date, inRange = !annualOnly && date>=start && date<=end;
     const value = row[metric];
-    if (!finite(value)) return;
+    const group = groups.get(codes.length ? row.code : null);
+    if (!group || !finite(value)) return;
     if (inRange) {
       if (!products.has(row.code)) products.set(row.code,{code:row.code,name:row.product || row.code,branches:{},total:0});
       const item = products.get(row.code);
       item.branches[row.branch] = (item.branches[row.branch] ?? 0)+value;
       item.total += value;
     }
-    if (product!=='all' && product!==row.code) return;
     if (inRange) {
       const key = `${row.branch}|${daily?date:date.slice(0,7)}`;
-      trend.set(key,(trend.get(key) ?? 0)+value);
+      group.trend.set(key,(group.trend.get(key) ?? 0)+value);
     }
     if (annualYears.has(date.slice(0,4))) {
       const month = date.slice(0,7);
-      if (!annual.has(month)) annual.set(month,{value:0,days:new Set()});
-      const point = annual.get(month);
+      if (!group.annual.has(month)) group.annual.set(month,{value:0,days:new Set(),branches:{}});
+      const point = group.annual.get(month);
       point.value += value;
       point.days.add(`${row.branch}|${date}`);
+      point.branches[row.branch]=(point.branches[row.branch] ?? 0)+value;
     }
   }
 
   function finish() {
-    return {daily,periods,branches,years,
+    const series = [...groups].map(([code,{trend,annual}])=>({code,
       trend:branches.map(branch=>periods.map(period=>trend.get(`${branch}|${period}`) ?? null)),
       annual:years.map(year=>MONTHS.map((label,index)=>{
         const point = annual.get(`${year}-${String(index+1).padStart(2,'0')}`);
-        return {label,value:point?.value ?? null,days:point?.days.size ?? 0};
+        return {label,value:point?.value ?? null,days:point?.days.size ?? 0,branches:point?.branches ?? {}};
       })),
-      products:[...products.values()].sort((a,b)=>b.total-a.total || a.code.localeCompare(b.code,'es')).slice(0,12)};
+    }));
+    const ranked = codes.length ? codes.map(code=>products.get(code) ?? {code,name:code,branches:{},total:null})
+      : [...products.values()].sort((a,b)=>b.total-a.total || a.code.localeCompare(b.code,'es')).slice(0,12);
+    return {daily,periods,branches,years,series,trend:series[0].trend,annual:series[0].annual,products:ranked};
   }
 
-  const branch = branches.length===1 ? branches[0] : 'all';
-  const yearRanges = years.map(year=>({start:year+'-01-01',end:year+'-12-31',branch}));
+  const archiveFilters = {branch:branches.length===1 ? branches[0] : 'all',product:codes.length===1 ? codes[0] : 'all'};
+  const yearRanges = years.map(year=>({start:year+'-01-01',end:year+'-12-31',...archiveFilters}));
   const archiveRanges = annualOnly ? yearRanges : [{
     start:[start,...yearRanges.map(range=>range.start)].sort()[0],
-    end:[end,...yearRanges.map(range=>range.end)].sort().at(-1),branch,
+    end:[end,...yearRanges.map(range=>range.end)].sort().at(-1),...archiveFilters,
   }];
   return {visit,finish,archiveRanges};
 }

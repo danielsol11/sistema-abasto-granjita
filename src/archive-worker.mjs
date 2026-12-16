@@ -1,5 +1,5 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison } from './engine.mjs?v=comparaciones-2';
+import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison } from './engine.mjs?v=comparaciones-productos';
 import { validateBackup } from './backup.mjs';
 import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
