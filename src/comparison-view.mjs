@@ -142,8 +142,17 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
         if (values.length===2) {
           const change=values[1]-values[0];
           row.insertCell().textContent=Number.isFinite(change)?(change>0?'+':'')+format(change):'Sin dato';
-          row.insertCell().textContent=!Number.isFinite(change) ? 'Sin dato'
-            : values[0]>0 ? comparisonPercent.format(change/values[0]) : 'Sin base';
+          const variation=row.insertCell();
+          if (!Number.isFinite(change) || values[0]<=0) {
+            variation.textContent=Number.isFinite(change)?'Sin base':'Sin dato';
+            continue;
+          }
+          const parts=comparisonPercent.formatToParts(change/values[0]);
+          const value=document.createElement('strong');
+          value.textContent=parts.map(part=>part.value).join('');
+          if (parts.some(part=>part.type==='plusSign')) value.className='text-positive';
+          if (parts.some(part=>part.type==='minusSign')) value.className='text-negative';
+          variation.append(value);
         }
       }
     }
