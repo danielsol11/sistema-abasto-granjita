@@ -1,5 +1,5 @@
-import {BRANCHES,createSalesComparison} from './engine.mjs';
-import {renderLines} from './charts.mjs?v=comparaciones';
+import {BRANCHES,createSalesComparison} from './engine.mjs?v=comparaciones-2';
+import {renderLines} from './charts.mjs?v=comparaciones-2';
 
 const comparisonBranches = new Map(BRANCHES.map(branch=>[branch.id,branch]));
 const comparisonDashes = {'001':'none','003':'8 4','002':'2 4'};
@@ -10,8 +10,8 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
   const get = id => document.getElementById(id);
   const form = get('comparisonFilters');
   const status = get('comparisonStatus');
-  const plots = ['comparisonTrend','comparisonProducts','comparisonYearChart'].map(get);
-  let history, active, renderedKey = '';
+  const yearStatus = get('comparisonYearStatus');
+  let history, active, renderedRange = '', renderedYears = '';
 
   function formOptions() {
     const data = Object.fromEntries(new FormData(form));
@@ -64,20 +64,38 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
     target.replaceChildren(table);
   }
 
-  function show(result, options) {
-    const pesos = options.metric==='amount';
-    const format = value => (pesos ? comparisonMoney : comparisonNumber).format(value);
-    const chart = {unit:pesos?'MXN':'kg',format:pesos?format:value=>comparisonNumber.format(value)};
+  function displayOptions(metric) {
+    return {unit:metric==='amount'?'MXN':'kg',format:value=>(metric==='amount'?comparisonMoney:comparisonNumber).format(value)};
+  }
+
+  function showRange(result, options) {
+    const chart = displayOptions(options.metric);
     const series = result.branches.map((id,index)=>({label:comparisonBranches.get(id).name,color:comparisonBranches.get(id).color,
       dash:comparisonDashes[id],values:result.periods.map((label,position)=>({label,value:result.trend[index][position]}))}));
     renderLines(get('comparisonTrend'),series,{...chart,title:result.daily?'Ventas diarias por sucursal':'Ventas mensuales por sucursal'});
-    renderProducts(result,format);
+    renderProducts(result,chart.format);
+    get('comparisonTrendPeriod').textContent=`${result.daily?'Por día':'Por mes'} · ${options.start} a ${options.end}`;
+    status.textContent=`${result.branches.length} ${result.branches.length===1?'sucursal seleccionada':'sucursales seleccionadas'} · ${options.metric==='amount'?'Importe en MXN':'Kilos vendidos'}`;
+  }
+
+  function showYears(result, options) {
     renderLines(get('comparisonYearChart'),result.years.map((year,index)=>({label:year,color:['#70a9df','#e8b765'][index],
       dash:index?'7 4':'none',values:result.annual[index].map(point=>({...point,
         detail:point.days?`${comparisonNumber.format(point.days)} días-sucursal con datos`:''}))})),
-      {...chart,title:'Ventas mensuales de los años elegidos'});
-    get('comparisonTrendPeriod').textContent=`${result.daily?'Por día':'Por mes'} · ${options.start} a ${options.end}`;
-    status.textContent=`${result.branches.length} ${result.branches.length===1?'sucursal seleccionada':'sucursales seleccionadas'} · ${pesos?'Importe en MXN':'Kilos vendidos'}`;
+      {...displayOptions(options.metric),title:'Ventas mensuales de los años elegidos'});
+    yearStatus.textContent=result.years.length ? '' : 'Elige al menos un año para ver sus meses.';
+  }
+
+  function read(options, job, progressTarget, message) {
+    const state=getState();
+    if (state.archive) {
+      return archiveClient.request('sales-comparison',{filters:options},{signal:job.controller.signal,onProgress:progress=>{
+        if (active===job) progressTarget.textContent=`${message} · ${comparisonNumber.format(progress.rows)} renglones leídos.`;
+      }});
+    }
+    const comparison=createSalesComparison(options);
+    state.records.forEach(comparison.visit);
+    return comparison.finish();
   }
 
   async function open() {
@@ -98,29 +116,49 @@ export function bindComparisons({getState,getHistory,archiveClient}) {
         get(id).value=years[index] ?? '';
       }
       history=currentHistory;
-      renderedKey='';
+      renderedRange='';
+      renderedYears='';
     }
-    const options = formOptions(), key = JSON.stringify(options);
-    if (renderedKey===key || active?.key===key) return;
+    const {years,...range}=formOptions();
+    const annual={years,branches:range.branches,product:range.product,metric:range.metric,scope:'years'};
+    const rangeKey=JSON.stringify(range), yearKey=JSON.stringify(annual), key=rangeKey+yearKey;
+    if (renderedRange===rangeKey && renderedYears===yearKey || active?.key===key) return;
     active?.controller.abort();
     const job = {key,controller:new AbortController()};
     active=job;
-    renderedKey='';
-    plots.forEach(plot=>plot.replaceChildren());
-    get('comparisonTrendPeriod').textContent='';
-    status.textContent='Calculando las comparaciones…';
+    let progressTarget=status;
+    if (renderedYears!==yearKey) {
+      renderedYears='';
+      get('comparisonYearChart').replaceChildren();
+      yearStatus.textContent='Se consultarán los años después del periodo seleccionado.';
+    }
     try {
-      const state=getState();
-      const comparison=createSalesComparison(options);
-      const result=state.archive ? await archiveClient.request('sales-comparison',{filters:options},{signal:job.controller.signal}) : (()=>{
-        state.records.forEach(comparison.visit);
-        return comparison.finish();
-      })();
-      if (active!==job) return;
-      show(result,options);
-      renderedKey=key;
+      if (renderedRange!==rangeKey) {
+        renderedRange='';
+        get('comparisonTrend').replaceChildren();
+        get('comparisonProducts').replaceChildren();
+        get('comparisonTrendPeriod').textContent='';
+        status.textContent='Consultando el periodo seleccionado…';
+        const result=await read(range,job,status,'Consultando el periodo');
+        if (active!==job) return;
+        showRange(result,range);
+        renderedRange=rangeKey;
+      }
+      if (renderedYears!==yearKey) {
+        progressTarget=yearStatus;
+        if (years.length) {
+          yearStatus.textContent='Consultando los años seleccionados…';
+          const result=await read(annual,job,yearStatus,'Consultando los años');
+          if (active!==job) return;
+          showYears(result,annual);
+        } else yearStatus.textContent='Elige al menos un año para ver sus meses.';
+        renderedYears=yearKey;
+      }
     } catch(error) {
-      if (active===job) status.textContent=error.message;
+      if (active===job) {
+        progressTarget.textContent=error.message;
+        if (progressTarget===status) yearStatus.textContent='Revisa la selección para consultar los años.';
+      }
     } finally {
       if (active===job) active=null;
     }

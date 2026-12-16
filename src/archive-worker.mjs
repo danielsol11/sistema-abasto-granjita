@@ -1,5 +1,5 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison } from './engine.mjs?v=comparaciones';
+import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison } from './engine.mjs?v=comparaciones-2';
 import { validateBackup } from './backup.mjs';
 import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
@@ -356,7 +356,15 @@ export function createArchiveWorkerHandler(overrides = {}) {
         const active = await services.getActiveArchive();
         if (!active) throw new Error('No hay antecedentes archivados para consultar.');
         const comparison = createSalesComparison(payload.filters);
-        await services.scanArchiveRecords(active,comparison.archiveFilters,comparison.visit,{signal:job.controller.signal});
+        let processed=0;
+        for (const filters of comparison.archiveRanges) {
+          let scanned=0;
+          await services.scanArchiveRecords(active,filters,comparison.visit,{signal:job.controller.signal,onProgress:value=>{
+            scanned=value.scanned;
+            progress({phase:'comparison',rows:processed+scanned});
+          }});
+          processed+=scanned;
+        }
         checkAbort(job.controller.signal);
         result = comparison.finish();
       } else if (command === 'sales-summary') {

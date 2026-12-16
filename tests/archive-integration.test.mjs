@@ -39,6 +39,12 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   assert.equal(comparison.annual[0][0].value,null);
   assert.equal(comparison.annual[1][0].value,3);
   assert.equal(comparison.products[0].branches['001'],3);
+  const rangeOnly=await request('sales-comparison',{filters:{branches:['001'],start:'2026-01-01',end:'2026-01-02'}});
+  assert.deepEqual(rangeOnly.trend,[[3,null]]);
+  assert.deepEqual(rangeOnly.annual,[]);
+  const annualOnly=await request('sales-comparison',{filters:{branches:['001'],years:['2025','2026'],scope:'years'}});
+  assert.deepEqual(annualOnly.annual.map(months=>months[0].value),[3,3]);
+  assert.deepEqual(annualOnly.products,[]);
   assert.equal(result.records[0].hour, 0);
   assert.deepEqual(await request('order-days', {
     branch:'001',archiveId:active.id,dates:['2025-01-01','2026-01-01','2026-01-02'],

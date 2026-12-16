@@ -413,31 +413,32 @@ export function createSalesSummary(calendar = [], filters = {}) {
 
 export function createSalesComparison(filters = {}) {
   const {start,end,product='all'} = filters;
-  if (!start || !end || parseDate(start)!==start || parseDate(end)!==end || start>end) {
+  const annualOnly = filters.scope==='years';
+  if (!annualOnly && (!start || !end || parseDate(start)!==start || parseDate(end)!==end || start>end)) {
     throw new Error('Elige un rango de fechas válido.');
   }
   const branches = ['001','003','002'].filter(id=>filters.branches?.includes(id));
   if (!branches.length) throw new Error('Selecciona al menos una sucursal.');
   const years = [...new Set(filters.years ?? [])].filter(year=>/^\d{4}$/.test(year)).sort();
-  const days = Math.round((stamp(end)-stamp(start))/DAY)+1;
+  const days = annualOnly ? 0 : Math.round((stamp(end)-stamp(start))/DAY)+1;
   const daily = filters.grain==='day' || (filters.grain!=='month' && days<=62);
   if (daily && days>366) throw new Error('Para rangos de más de 366 días, selecciona la vista mensual.');
   const monthlySlots = [];
-  for (let month=start.slice(0,7); month<=end.slice(0,7);) {
+  for (let month=annualOnly ? '' : start.slice(0,7); month && month<=end.slice(0,7);) {
     monthlySlots.push(month);
     if (monthlySlots.length>360) throw new Error('Selecciona un rango mensual de hasta 30 años.');
     if (month===end.slice(0,7)) break;
     const year = Number(month.slice(0,4)), number = Number(month.slice(5));
     month = number===12 ? `${String(year+1).padStart(4,'0')}-01` : `${month.slice(0,4)}-${String(number+1).padStart(2,'0')}`;
   }
-  const periods = daily ? datesBetween(start,end) : monthlySlots;
+  const periods = annualOnly ? [] : daily ? datesBetween(start,end) : monthlySlots;
   const metric = filters.metric==='amount' ? 'amount' : 'kg';
   const selected = new Set(branches), annualYears = new Set(years);
   const trend = new Map(), annual = new Map(), products = new Map();
 
   function visit(row) {
     if (!selected.has(row.branch)) return;
-    const date = row.date, inRange = date>=start && date<=end;
+    const date = row.date, inRange = !annualOnly && date>=start && date<=end;
     const value = row[metric];
     if (!finite(value)) return;
     if (inRange) {
@@ -470,11 +471,13 @@ export function createSalesComparison(filters = {}) {
       products:[...products.values()].sort((a,b)=>b.total-a.total || a.code.localeCompare(b.code,'es')).slice(0,12)};
   }
 
-  return {visit,finish,archiveFilters:{
-    start:[start,...years.map(year=>year+'-01-01')].sort()[0],
-    end:[end,...years.map(year=>year+'-12-31')].sort().at(-1),
-    branch:branches.length===1 ? branches[0] : 'all',
-  }};
+  const branch = branches.length===1 ? branches[0] : 'all';
+  const yearRanges = years.map(year=>({start:year+'-01-01',end:year+'-12-31',branch}));
+  const archiveRanges = annualOnly ? yearRanges : [{
+    start:[start,...yearRanges.map(range=>range.start)].sort()[0],
+    end:[end,...yearRanges.map(range=>range.end)].sort().at(-1),branch,
+  }];
+  return {visit,finish,archiveRanges};
 }
 
 export function analyze(allRecords, calendar = [], filters = {}) {

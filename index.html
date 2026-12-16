@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=comparaciones">
+  <link rel="stylesheet" href="./styles.css?v=comparaciones-2">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -106,7 +106,7 @@
         </article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Evolución de ventas por sucursal</h2><p class="panel-description" id="comparisonTrendPeriod"></p></div></div><div class="panel-body chart chart-tall" id="comparisonTrend"></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Productos principales por sucursal</h2><p class="panel-description">Hasta 12 productos del periodo. Pulsa un producto para compararlo en las gráficas de fechas y años.</p></div></div><div class="table-wrap" id="comparisonProducts"></div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comparación de años, mes a mes</h2><p class="panel-description">Suma las sucursales seleccionadas con los registros disponibles de cada año. Las interrupciones indican que falta información para la medida elegida.</p></div></div><div class="panel-body chart chart-tall" id="comparisonYearChart"></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comparación de años, mes a mes</h2><p class="panel-description">Suma las sucursales seleccionadas con los registros disponibles de cada año. Las interrupciones indican que falta información para la medida elegida.</p><p class="form-help" id="comparisonYearStatus" role="status"></p></div></div><div class="panel-body chart chart-tall" id="comparisonYearChart"></div></article>
       </section>
       <section class="view" id="view-planeacion" aria-label="Planeación de piso" hidden>
         <div class="notice"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Una referencia para preparar la siguiente semana</strong><p>Usa la mediana de hasta ocho días comparables recientes por sucursal. Requiere al menos tres observaciones por medida.</p></div></div><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Referencia histórica de los próximos días</h2><p class="panel-description">Por defecto, desde el día siguiente a la última venta de la selección. Puedes ajustar la fecha.</p></div><div class="filter-field"><label for="planningStart">Comenzar el</label><input type="date" id="planningStart"></div></div><div class="table-wrap" id="planningTable"></div><div class="panel-footer">Son referencias de ventas, no cantidades a pedir. Para calcular pedidos todavía faltan inventarios utilizables, compromisos, capacidad y calendario de entrega.</div></article>
@@ -274,6 +274,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=comparaciones"></script>
+<script type="module" src="./src/app.mjs?v=comparaciones-2"></script>
 </body>
 </html>
