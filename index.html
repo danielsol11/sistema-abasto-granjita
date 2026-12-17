@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=comparaciones-productos">
+  <link rel="stylesheet" href="./styles.css?v=stock-capacidad">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -227,6 +227,8 @@
             <form id="opsProduct" class="field-grid">
               <div class="form-field"><label for="opsCode">Código de producto</label><input id="opsCode" name="code" list="opsCatalog" required maxlength="80"></div>
               <div class="form-field"><label for="opsStock">Kilos físicos utilizables</label><input id="opsStock" name="stock" type="number" min="0" max="1000000" step="0.001" placeholder="Por verificar"></div>
+              <div class="form-field"><label for="opsStockMin">Stock mínimo (kg)</label><input id="opsStockMin" name="stockMin" type="number" min="0" max="1000000" step="0.001" placeholder="Sin definir"></div>
+              <div class="form-field"><label for="opsStockMax">Stock máximo (kg)</label><input id="opsStockMax" name="stockMax" type="number" min="0" max="1000000" step="0.001" placeholder="Sin definir"></div>
               <div class="form-field"><label for="opsTotal">Venta total prevista (kg)</label><input id="opsTotal" name="total" type="number" min="0" max="1000000" step="0.001" value="0" required><p class="form-help" id="opsReference">Consulta Facturas para obtener una referencia.</p><button class="btn secondary small" id="opsFindReference" type="button">Consultar Facturas</button></div>
               <div class="form-field"><label for="opsWalkIn">Mostrador adicional a los compromisos (kg)</label><input id="opsWalkIn" name="walkIn" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
               <div class="form-field"><label for="opsIncoming">Kilos en camino que llegan a tiempo</label><input id="opsIncoming" name="incoming" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
@@ -234,7 +236,7 @@
               <div class="form-field"><label for="opsReason">Motivo de ajuste u observaciones</label><input id="opsReason" name="reason" maxlength="180"></div>
               <div class="toolbar"><button class="btn primary" id="opsSaveProduct" type="submit">Agregar al pedido</button><button class="btn secondary" id="opsCancelProduct" type="button">Cancelar</button></div>
             </form>
-            <p class="form-help">El mínimo cubre la venta habitual más los pedidos extraordinarios o los compromisos confirmados más el mostrador adicional, lo que sea mayor. El faltante descuenta la existencia y lo que llega a tiempo.</p>
+            <p class="form-help">Los límites de stock se guardan por producto y sucursal en este navegador. La columna Por pedir sigue calculándose con la demanda prevista, la existencia y lo que llega a tiempo.</p>
           </section>
           <div class="panel-body" id="opsReviewPanel">
             <h3>Pedido final para el Frío</h3>
@@ -256,6 +258,18 @@
             <p id="opsPalletConversion" aria-live="polite"></p>
             <p class="form-help">Referencia aproximada de 1,000 kg por combo. El peso por tarima se guarda por sucursal en este navegador.</p>
           </div>
+          <section class="panel-body inventory-capacity" id="opsCapacityPanel" aria-labelledby="opsCapacityTitle" hidden>
+            <h3 id="opsCapacityTitle">Capacidad de cámaras y bodegas</h3>
+            <p class="form-help">Captura la capacidad en kilos cuando te la confirmen. Estos datos se guardan por sucursal en este navegador.</p>
+            <form id="opsCapacityForm">
+              <div id="opsCapacityList"></div>
+              <div class="toolbar" data-edit-only>
+                <button class="btn secondary small" type="button" id="opsAddCapacity">Agregar cámara o bodega</button>
+                <button class="btn primary small" type="submit">Guardar capacidades</button>
+              </div>
+            </form>
+            <p class="form-help" id="opsCapacityStatus" role="status"></p>
+          </section>
         </article>
         <article id="opsPrintReport" class="ops-print"></article>
       </section>
@@ -277,6 +291,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=variacion-orden"></script>
+<script type="module" src="./src/app.mjs?v=stock-capacidad"></script>
 </body>
 </html>

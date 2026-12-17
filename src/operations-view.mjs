@@ -2,6 +2,7 @@ import {BRANCHES} from './engine.mjs';
 import {loadOrder,saveOrder} from './storage.mjs?v=operaciones-1';
 import {downloadCSV} from './files.mjs';
 import {renderBars} from './charts.mjs?v=pareto';
+import {bindInventoryReferences} from './inventory-view.mjs?v=stock-capacidad';
 import {closedOn,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});
@@ -40,13 +41,14 @@ function table(headers, rows, empty) {
   return `<table class="data-table"><thead><tr>${headers.map(header => `<th scope="col">${escape(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,queryNotesHours,notesVersion}) {
+export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,queryNotesHours,notesVersion,canEdit=true}) {
   const get = id => document.getElementById(id);
   const branch = get('opsBranch');
   const date = get('opsDate');
   const palletInput = get('opsPalletKg');
   const request = get('opsRequest');
   const product = get('opsProduct');
+  const inventory=bindInventoryReferences({branch,product,canEdit});
   const review = get('opsReview');
   const status = get('opsStatus');
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('granjita-operaciones') : null;
@@ -74,10 +76,14 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   const sortedLines = () => orderLines(order).sort((a,b) => (b.kg ?? 0)-(a.kg ?? 0) || b.needed-a.needed);
   const currentBranch = () => BRANCHES.find(item => item.id === branch.value).name;
 
-  const minimumLabels = ['Producto','Venta habitual','Confirmados','Extraordinarios','Mínimo previsto','Existencia','En camino','Por pedir'];
+  const minimumLabels = ['Producto','Venta habitual','Confirmados','Extraordinarios','Demanda prevista','Existencia física','Stock mín.','Stock máx.','En camino','Por pedir'];
   function minimumCells(line) {
+    const {min,max}=inventory.getLimits(line.code);
+    const stock=kg(line.stock);
+    const indicator=line.stock===null ? '' : min!==null && line.stock<min ? '<br><small class="text-negative">Debajo del mínimo</small>'
+      : max!==null && line.stock>max ? '<br><small class="text-negative">Por encima del máximo</small>' : '';
     return [escape(line.name)+'<br><small>'+escape(line.code)+'</small>',kg(line.total),kg(line.committed),kg(line.extra ?? 0),
-      kg(line.needed),kg(line.stock),kg(line.incoming),`<strong>${kg(line.kg)}</strong>`];
+      kg(line.needed),stock+indicator,min===null?'Sin definir':kg(min),max===null?'Sin definir':kg(max),kg(line.incoming),`<strong>${kg(line.kg)}</strong>`];
   }
 
   function evidenceText(line) {
@@ -248,6 +254,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   function closeProduct() {
     editingProduct=null;
     product.reset();
+    inventory.clearError();
     get('opsCode').readOnly=false;
     get('opsProductDetails').hidden=true;
     clearReference();
@@ -262,6 +269,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const code=get('opsCode');
     if(!line){code.focus();return;}
     code.value=line.code;
+    inventory.fillLimits(line.code);
     code.readOnly=true;
     for(const name of ['stock','incoming','total','walkIn']) product.elements.namedItem(name).value=line[name]??'';
     product.elements.namedItem('adjustment').value=line.adjustment??0;
@@ -297,10 +305,12 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     get('opsForecastPanel').hidden = section !== 'pedidos';
     get('opsDraftPanel').hidden = section === 'call-center';
     get('opsReviewPanel').hidden = section !== 'jefes-piso';
+    get('opsCapacityPanel').hidden = section !== 'pedidos';
+    inventory.open();
     get('opsDraftTitle').textContent = section === 'jefes-piso' ? 'Revisar el borrador' : 'Pedido editable';
     get('opsDraftDescription').textContent = section === 'jefes-piso'
       ? 'En Editar producto confirma los kilos físicos disponibles. Revisa la columna Por pedir y, al pie, la lista que autorizarás.'
-      : 'Revisa los mínimos de stock, la existencia confirmada y los kilos que se pedirán al Frío.';
+      : 'Revisa la existencia física, los límites de stock y los kilos que se pedirán al Frío.';
     const wanted = selection();
     if (reset) {
       resetRequest();
@@ -517,12 +527,16 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
 
   get('opsAddProduct').addEventListener('click',()=>{if(!busy&&order)openProduct();});
   get('opsCancelProduct').addEventListener('click',closeProduct);
+  get('opsCode').addEventListener('change',event=>inventory.fillLimits(event.target.value.trim()));
   product.addEventListener('submit',event => {
     event.preventDefault();
     if(!order||busy||get('opsProductDetails').hidden)return;
     const data = new FormData(product);
     const code = data.get('code').trim();
     if (!code) { status.textContent = 'Captura un código de producto.'; return; }
+    const limits=inventory.readLimits();
+    if (!limits) return;
+    const previousLimits=inventory.getLimits(code), branchId=branch.value;
     const adjustment = Number(data.get('adjustment'));
     const reason = data.get('reason').trim();
     if (adjustment && !reason) { status.textContent = 'Anota el motivo del ajuste de surtido.'; return; }
@@ -536,7 +550,12 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     void changeOrder(next => {
       Object.defineProperty(next.products,code,{value:details,writable:true,enumerable:true,configurable:true});
       next.excluded = (next.excluded ?? []).filter(item => item !== code);
-    },editingProduct?'Cambios del producto guardados.':'Producto agregado al pedido.',closeProduct);
+    },editingProduct?'Cambios del producto guardados.':'Producto agregado al pedido.',closeProduct).then(saved=>{
+      if (!saved || limits.min===previousLimits.min && limits.max===previousLimits.max) return;
+      try {inventory.saveLimits(branchId,code,limits);}
+      catch {if (branchId===branch.value) status.textContent='El pedido se guardó, pero el navegador no pudo guardar los límites de stock.';}
+      if (branchId===branch.value) render();
+    });
   });
 
   get('opsLines').addEventListener('click',event => {

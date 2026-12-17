@@ -543,3 +543,6 @@ textarea { min-height: 90px; resize: vertical; }
 .comparison-bar.negative { opacity: .75; border-bottom: 1px dashed currentColor; }
 .comparison-bars td:not(:first-child) { min-width: 7rem; font-variant-numeric: tabular-nums; }
 .comparison-bars button { text-align: left; white-space: normal; }
+
+.inventory-capacity { border-top: 1px solid var(--line); }
+.inventory-space { margin-block: .7rem; }
