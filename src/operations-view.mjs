@@ -2,7 +2,7 @@ import {BRANCHES} from './engine.mjs';
 import {loadOrder,saveOrder} from './storage.mjs?v=operaciones-1';
 import {downloadCSV} from './files.mjs';
 import {renderBars} from './charts.mjs?v=pareto';
-import {bindInventoryReferences} from './inventory-view.mjs?v=capacidad-proyectada';
+import {bindInventoryReferences} from './inventory-view.mjs?v=clasificacion-pedidos';
 import {closedOn,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});
@@ -79,10 +79,12 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
   const minimumLabels = ['Producto','Venta habitual','Confirmados','Extraordinarios','Demanda prevista','Existencia física','Stock mín.','Stock máx.','En camino','Por pedir'];
   function minimumCells(line) {
     const {min,max}=inventory.getLimits(line.code);
+    const {conservation,origin}=inventory.getClassification(line.code);
+    const classification=[conservation,origin].filter(Boolean).join(' · ');
     const stock=kg(line.stock);
     const indicator=line.stock===null ? '' : min!==null && line.stock<min ? '<br><small class="text-negative">Debajo del mínimo</small>'
       : max!==null && line.stock>max ? '<br><small class="text-negative">Por encima del máximo</small>' : '';
-    return [escape(line.name)+'<br><small>'+escape(line.code)+'</small>',kg(line.total),kg(line.committed),kg(line.extra ?? 0),
+    return [escape(line.name)+'<br><small>'+escape(line.code+(classification?' · '+classification:''))+'</small>',kg(line.total),kg(line.committed),kg(line.extra ?? 0),
       kg(line.needed),stock+indicator,min===null?'Sin definir':kg(min),max===null?'Sin definir':kg(max),kg(line.incoming),`<strong>${kg(line.kg)}</strong>`];
   }
 
@@ -538,6 +540,8 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     const limits=inventory.readLimits();
     if (!limits) return;
     const previousLimits=inventory.getLimits(code), branchId=branch.value;
+    const classification={conservation:data.get('conservation'),origin:data.get('origin')};
+    const previousClassification=inventory.getClassification(code);
     const adjustment = Number(data.get('adjustment'));
     const reason = data.get('reason').trim();
     if (adjustment && !reason) { status.textContent = 'Anota el motivo del ajuste de surtido.'; return; }
@@ -552,9 +556,13 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
       Object.defineProperty(next.products,code,{value:details,writable:true,enumerable:true,configurable:true});
       next.excluded = (next.excluded ?? []).filter(item => item !== code);
     },editingProduct?'Cambios del producto guardados.':'Producto agregado al pedido.',closeProduct).then(saved=>{
-      if (!saved || limits.min===previousLimits.min && limits.max===previousLimits.max) return;
-      try {inventory.saveLimits(branchId,code,limits);}
-      catch {if (branchId===branch.value) status.textContent='El pedido se guardó, pero el navegador no pudo guardar los límites de stock.';}
+      if (!saved) return;
+      try {
+        if (limits.min!==previousLimits.min || limits.max!==previousLimits.max) inventory.saveLimits(branchId,code,limits);
+        if (classification.conservation!==(previousClassification.conservation ?? '') || classification.origin!==(previousClassification.origin ?? '')) {
+          inventory.saveClassification(code,classification);
+        }
+      } catch {if (branchId===branch.value) status.textContent='El pedido se guardó. El navegador no pudo guardar todas las referencias del producto.';}
       if (branchId===branch.value) render();
     });
   });

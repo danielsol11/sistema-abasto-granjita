@@ -31,6 +31,8 @@ export function bindInventoryReferences({branch,product,canEdit}) {
   const projection=document.getElementById('opsCapacityProjection');
   const minimum=product.elements.namedItem('stockMin');
   const maximum=product.elements.namedItem('stockMax');
+  const conservation=product.elements.namedItem('conservation');
+  const origin=product.elements.namedItem('origin');
   let capacityBranch, delivery, orderKg=null, partial=false;
 
   function getLimits(code) {
@@ -43,6 +45,20 @@ export function bindInventoryReferences({branch,product,canEdit}) {
     const saved=getLimits(code);
     minimum.value=saved.min ?? '';
     maximum.value=saved.max ?? '';
+    const classification=getClassification(code);
+    conservation.value=classification.conservation ?? '';
+    origin.value=classification.origin ?? '';
+  }
+
+  function getClassification(code) {
+    return readReference(referenceKey('clasificacion','catalogo',code),{});
+  }
+
+  function saveClassification(code,classification) {
+    if (!canEdit) return;
+    const key=referenceKey('clasificacion','catalogo',code);
+    if (classification.conservation || classification.origin) localStorage.setItem(key,JSON.stringify(classification));
+    else localStorage.removeItem(key);
   }
 
   function saveLimits(branchId,code,limits) {
@@ -180,7 +196,7 @@ export function bindInventoryReferences({branch,product,canEdit}) {
   const clearError=()=>minimum.setCustomValidity('');
   minimum.addEventListener('input',clearError);
   maximum.addEventListener('input',clearError);
-  return {open,getLimits,fillLimits,saveLimits,clearError,updateOrder(kg,incomplete){
+  return {open,getLimits,fillLimits,saveLimits,getClassification,saveClassification,clearError,updateOrder(kg,incomplete){
     if (orderKg===kg && partial===incomplete) return;
     orderKg=kg;
     partial=incomplete;
