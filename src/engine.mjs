@@ -486,20 +486,25 @@ export function createSalesComparison(filters = {}) {
   return {visit,finish,archiveRanges};
 }
 
-export function createRotationSummary(branch) {
+export function createRotationSummary(branch,{cutoff=null,windowDays=null}={}) {
   if (!BRANCHES.some(item=>item.id===branch)) throw new Error('Selecciona una sucursal válida.');
-  let lastDate=null;
+  const end=parseDate(cutoff);
+  const start=end && Number.isInteger(windowDays) && windowDays>0 ? addDays(end,-(windowDays-1)) : null;
+  let lastDate=end;
   const sold=new Map();
   return {
+    filters:{branch,start,end},
     visit(row) {
-      if (row.branch!==branch) return;
+      if (row.branch!==branch || start && row.date<start || end && row.date>end) return;
       if (!lastDate || row.date>lastDate) lastDate=row.date;
       if (!row.code || !(row.kg>0 || row.amount>0)) return;
+      if (clean(row.code)==='artvendsa' || ['intereses','productos vendidos en el sistema anterior'].includes(clean(row.product))) return;
       const prior=sold.get(row.code);
       if (!prior || row.date>prior.date) sold.set(row.code,{code:row.code,name:row.product || row.code,date:row.date});
     },
     finish() {
       return {lastDate,products:[...sold.values()].map(item=>({...item,days:Math.round((stamp(lastDate)-stamp(item.date))/DAY)}))
+        .filter(item=>!Number.isInteger(windowDays) || windowDays<=0 || item.days<windowDays)
         .sort((a,b)=>b.days-a.days || a.name.localeCompare(b.name,'es'))};
     },
   };

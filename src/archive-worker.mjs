@@ -1,5 +1,5 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison, createRotationSummary } from './engine.mjs?v=rotacion';
+import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison, createRotationSummary } from './engine.mjs?v=rotacion-reciente';
 import { validateBackup } from './backup.mjs';
 import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
@@ -353,10 +353,11 @@ export function createArchiveWorkerHandler(overrides = {}) {
         const active = await services.getActiveArchive();
         result = summarizeArchiveSources(active?.sources || [],{year:payload.year ?? 'all',branch:payload.branch ?? 'all'});
       } else if (command === 'sales-rotation') {
-        const rotation=createRotationSummary(payload.branch);
         const active=await services.getActiveArchive();
         if (!active) throw new Error('No hay antecedentes archivados para consultar.');
-        await services.scanArchiveRecords(active,{branch:payload.branch},rotation.visit,{signal:job.controller.signal,
+        const cutoff=active.history?.branches?.find(item=>item.branch===payload.branch)?.last;
+        const rotation=createRotationSummary(payload.branch,{cutoff,windowDays:payload.windowDays});
+        await services.scanArchiveRecords(active,rotation.filters,rotation.visit,{signal:job.controller.signal,
           onProgress:value=>progress({phase:'rotation',rows:value.matched})});
         checkAbort(job.controller.signal);
         result=rotation.finish();

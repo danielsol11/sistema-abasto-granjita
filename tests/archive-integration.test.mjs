@@ -14,9 +14,9 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
     if (result.type === 'error') throw new Error(result.error.message);
     return result.result;
   }
-  const makeFile = (name, date, code) => new File([
+  const makeFile = (name, date, code, branch='001 Matriz') => new File([
     'fecha,almacen_nombre,ticket,detalle_id,codigo,descripcion,cantidad,um,importe,origen\n' +
-    `${date} 00:15:00,001 Matriz,1,${code},${code},Ejemplo,3,kilogramo,60,qa\n`
+    `${date} 00:15:00,${branch},1,${code},${code},Ejemplo,3,kilogramo,60,qa\n`
   ], name);
   const first = makeFile('ventas-2025.csv', '2025-01-01', 'A1');
   const second = makeFile('ventas-2026.csv', '2026-01-01', 'A2');
@@ -33,6 +33,8 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
     {code:'A2',name:'Ejemplo',date:'2026-01-01',days:0},
   ]});
   assert.deepEqual(await request('sales-rotation',{branch:'003'}),{lastDate:null,products:[]});
+  const recent=await request('sales-rotation',{branch:'001',windowDays:90});
+  assert.deepEqual(recent.products.map(item=>item.code),['A2']);
   const result = await request('query', { filters: { start: '2026-01-01', end: '2026-01-01' } });
   assert.equal(result.summary.kg, 3);
   const summary = await request('sales-summary', { filters: { branch:'001',start:'2025-01-01',end:'2026-01-01' } });
@@ -74,6 +76,10 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   const restored = await request('restore', { file: new File([backup], 'respaldo.jsonl') });
   assert.notEqual(restored.id, active.id);
   assert.equal(restored.history.summary.rows, 2);
+  await request('import',{files:[makeFile('calle7.csv','2026-01-02','C7','003 Calle 7'),
+    makeFile('calpu.csv','2026-01-03','CAL','002 Calpulalpan')],mode:'append'});
+  assert.deepEqual((await request('sales-rotation',{branch:'003',windowDays:90})).products.map(item=>item.code),['C7']);
+  assert.deepEqual((await request('sales-rotation',{branch:'002',windowDays:90})).products.map(item=>item.code),['CAL']);
 });
 
 test('el resumen de archivo incluye más de 200 mil renglones y deduplica folios por sucursal y fecha', async () => {
