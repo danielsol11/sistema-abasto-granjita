@@ -2,7 +2,7 @@ import {BRANCHES} from './engine.mjs';
 import {loadOrder,saveOrder} from './storage.mjs?v=operaciones-1';
 import {downloadCSV} from './files.mjs';
 import {renderBars} from './charts.mjs?v=pareto';
-import {bindInventoryReferences} from './inventory-view.mjs?v=stock-capacidad';
+import {bindInventoryReferences} from './inventory-view.mjs?v=capacidad-proyectada';
 import {closedOn,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,shiftDate,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const number = new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});
@@ -205,6 +205,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     ]),'Agrega un producto o confirma un pedido del call center para empezar.');
     const pending = lines.filter(line => line.stock === null).length;
     const finalLines = lines.filter(line => line.kg > 0);
+    inventory.updateOrder(active?sum(finalLines,'kg'):null,pending>0);
     get('opsConversion').textContent=conversionText(finalLines,pending);
     get('opsPalletConversion').textContent=palletText(finalLines,palletWeights.get(branch.value));
     get('opsPending').textContent = pending
@@ -306,7 +307,7 @@ export function bindOperations({getState,getNotes,queryInvoices,queryOrderDays,q
     get('opsDraftPanel').hidden = section === 'call-center';
     get('opsReviewPanel').hidden = section !== 'jefes-piso';
     get('opsCapacityPanel').hidden = section !== 'pedidos';
-    inventory.open();
+    inventory.open(date.validity.valid?date.value:'');
     get('opsDraftTitle').textContent = section === 'jefes-piso' ? 'Revisar el borrador' : 'Pedido editable';
     get('opsDraftDescription').textContent = section === 'jefes-piso'
       ? 'En Editar producto confirma los kilos físicos disponibles. Revisa la columna Por pedir y, al pie, la lista que autorizarás.'

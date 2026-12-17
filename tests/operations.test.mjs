@@ -3,6 +3,31 @@ import assert from 'node:assert/strict';
 import {indexedDB} from 'fake-indexeddb';
 import {comparableHourDates,comparableInvoiceDates,compareInvoiceMonths,consolidateShipments,forecastDates,forecastOrder,isCurrentApproval,orderLines,preparationSlot,productReference,summarizeOrderDay} from '../src/operations.mjs';
 import {loadOrder,saveOrder} from '../src/storage.mjs';
+import {projectStorageCapacity} from '../src/inventory-view.mjs';
+
+test('proyecta la ocupación por espacio y distingue exceso, falta de reparto y datos pendientes',()=>{
+  const room={kg:1000,occupied:700,assigned:null};
+  const warehouse={kg:800,occupied:100,assigned:null};
+  let projected=projectStorageCapacity([room],500);
+  assert.equal(projected.rows[0].projected,1200);
+  assert.equal(projected.rows[0].remaining,-200);
+  assert.equal(projected.shortage,200);
+  assert.equal(projected.unassigned,0);
+
+  projected=projectStorageCapacity([{...room,assigned:200},{...warehouse,assigned:300}],500);
+  assert.deepEqual(projected.rows.map(row=>row.remaining),[100,400]);
+  assert.equal(projected.shortage,0);
+  assert.equal(projected.unassigned,0);
+
+  projected=projectStorageCapacity([{...room,assigned:400},{...warehouse,occupied:null}],500);
+  assert.equal(projected.overflowing,1);
+  assert.equal(projected.shortage,null);
+  assert.equal(projected.unassigned,100);
+  assert.equal(projected.rows[1].remaining,null);
+
+  projected=projectStorageCapacity([{...room,assigned:0.1},{...warehouse,assigned:0.2}],0.3);
+  assert.equal(projected.unassigned,0);
+});
 
 test('elige una hora de baja actividad del día anterior por sucursal y excluye cierres', () => {
   const makeDay = (date,early,mid,late,branch='001') => {

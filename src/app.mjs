@@ -8,7 +8,7 @@ import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=comparaciones-productos';
 import {bindComparisons} from './comparison-view.mjs?v=variacion-orden';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=stock-capacidad';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=capacidad-proyectada';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);

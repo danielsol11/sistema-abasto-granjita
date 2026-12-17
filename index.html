@@ -7,7 +7,7 @@
   <meta name="description" content="Planeación de ventas de Granjita. Históricos, productos, horarios y calendario para Corralito, Calle 7 y Calpulalpan.">
   <title>Granjita · Planeación de sucursales</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=stock-capacidad">
+  <link rel="stylesheet" href="./styles.css?v=capacidad-proyectada">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Ir al contenido</a>
@@ -260,15 +260,16 @@
           </div>
           <section class="panel-body inventory-capacity" id="opsCapacityPanel" aria-labelledby="opsCapacityTitle" hidden>
             <h3 id="opsCapacityTitle">Capacidad de cámaras y bodegas</h3>
-            <p class="form-help">Captura la capacidad en kilos cuando te la confirmen. Estos datos se guardan por sucursal en este navegador.</p>
+            <p class="form-help">Captura la capacidad y lo ocupado antes de recibir. Reparte los kilos de este pedido entre los espacios. Si registras un solo espacio y dejas su reparto vacío, se le asigna todo el pedido.</p>
             <form id="opsCapacityForm">
               <div id="opsCapacityList"></div>
               <div class="toolbar" data-edit-only>
                 <button class="btn secondary small" type="button" id="opsAddCapacity">Agregar cámara o bodega</button>
-                <button class="btn primary small" type="submit">Guardar capacidades</button>
+                <button class="btn primary small" type="submit">Guardar capacidad y reparto</button>
               </div>
             </form>
             <p class="form-help" id="opsCapacityStatus" role="status"></p>
+            <p id="opsCapacityProjection" class="inventory-projection" role="status"></p>
           </section>
         </article>
         <article id="opsPrintReport" class="ops-print"></article>
@@ -291,6 +292,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=stock-capacidad"></script>
+<script type="module" src="./src/app.mjs?v=capacidad-proyectada"></script>
 </body>
 </html>
