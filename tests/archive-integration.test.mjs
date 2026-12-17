@@ -27,6 +27,12 @@ test('CSV worker appends, skips a duplicate, queries and restores a complete arc
   assert.equal(active.history.summary.rows, 2);
   assert.equal(active.sources.length, 2);
   assert.equal((await request('coverage', { year: '2026' })).summary.rows, 1);
+  const rotation=await request('sales-rotation',{branch:'001'});
+  assert.deepEqual(rotation,{lastDate:'2026-01-01',products:[
+    {code:'A1',name:'Ejemplo',date:'2025-01-01',days:365},
+    {code:'A2',name:'Ejemplo',date:'2026-01-01',days:0},
+  ]});
+  assert.deepEqual(await request('sales-rotation',{branch:'003'}),{lastDate:null,products:[]});
   const result = await request('query', { filters: { start: '2026-01-01', end: '2026-01-01' } });
   assert.equal(result.summary.kg, 3);
   const summary = await request('sales-summary', { filters: { branch:'001',start:'2025-01-01',end:'2026-01-01' } });

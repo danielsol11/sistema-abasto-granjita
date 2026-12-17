@@ -486,6 +486,25 @@ export function createSalesComparison(filters = {}) {
   return {visit,finish,archiveRanges};
 }
 
+export function createRotationSummary(branch) {
+  if (!BRANCHES.some(item=>item.id===branch)) throw new Error('Selecciona una sucursal válida.');
+  let lastDate=null;
+  const sold=new Map();
+  return {
+    visit(row) {
+      if (row.branch!==branch) return;
+      if (!lastDate || row.date>lastDate) lastDate=row.date;
+      if (!row.code || !(row.kg>0 || row.amount>0)) return;
+      const prior=sold.get(row.code);
+      if (!prior || row.date>prior.date) sold.set(row.code,{code:row.code,name:row.product || row.code,date:row.date});
+    },
+    finish() {
+      return {lastDate,products:[...sold.values()].map(item=>({...item,days:Math.round((stamp(lastDate)-stamp(item.date))/DAY)}))
+        .sort((a,b)=>b.days-a.days || a.name.localeCompare(b.name,'es'))};
+    },
+  };
+}
+
 export function analyze(allRecords, calendar = [], filters = {}) {
   // Cache only during this synchronous analysis. Caller-owned records are not mutated.
   const ticketKeyCache = new WeakMap();

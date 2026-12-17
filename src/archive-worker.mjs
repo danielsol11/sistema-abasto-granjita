@@ -1,5 +1,5 @@
 import { inspectCSV, hashFile, streamCSV } from './csv-stream.mjs';
-import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison } from './engine.mjs?v=comparaciones-productos';
+import { inferMapping, normalizeRows, analyze, createSalesSummary, createSalesComparison, createRotationSummary } from './engine.mjs?v=rotacion';
 import { validateBackup } from './backup.mjs';
 import { accumulateOrderHours, summarizeOrderDay } from './operations.mjs?v=abasto-3';
 import { createCoverageAccumulator, summarizeArchiveSources } from './archive-coverage.mjs';
@@ -352,6 +352,14 @@ export function createArchiveWorkerHandler(overrides = {}) {
       else if (command === 'coverage') {
         const active = await services.getActiveArchive();
         result = summarizeArchiveSources(active?.sources || [],{year:payload.year ?? 'all',branch:payload.branch ?? 'all'});
+      } else if (command === 'sales-rotation') {
+        const rotation=createRotationSummary(payload.branch);
+        const active=await services.getActiveArchive();
+        if (!active) throw new Error('No hay antecedentes archivados para consultar.');
+        await services.scanArchiveRecords(active,{branch:payload.branch},rotation.visit,{signal:job.controller.signal,
+          onProgress:value=>progress({phase:'rotation',rows:value.matched})});
+        checkAbort(job.controller.signal);
+        result=rotation.finish();
       } else if (command === 'sales-comparison') {
         const active = await services.getActiveArchive();
         if (!active) throw new Error('No hay antecedentes archivados para consultar.');

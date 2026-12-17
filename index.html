@@ -23,6 +23,7 @@
       <a class="nav-item" href="#patrones" data-view="patrones"><span class="nav-icon" data-icon="trend"></span>Patrones de venta</a>
       <a class="nav-item" href="#productos" data-view="productos"><span class="nav-icon" data-icon="box"></span>Productos</a>
       <a class="nav-item" href="#comparaciones" data-view="comparaciones"><span class="nav-icon" data-icon="trend"></span>Comparaciones</a>
+      <a class="nav-item" href="#rotacion" data-view="rotacion"><span class="nav-icon" data-icon="clock"></span>Rotación de productos</a>
       <a class="nav-item" href="#planeacion" data-view="planeacion"><span class="nav-icon" data-icon="calendar"></span>Planeación de piso</a>
       <div class="nav-group-label">DATOS Y CONFIGURACIÓN</div>
       <a class="nav-item" href="#calendario" data-view="calendario"><span class="nav-icon" data-icon="calendar"></span>Calendario operativo</a>
@@ -110,6 +111,21 @@
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Productos por sucursal</h2><p class="panel-description">Sin selección aparecen los 12 principales. Pulsa un producto para agregarlo a la comparación.</p></div></div><div class="table-wrap" id="comparisonProducts"></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">El mismo mes por sucursal</h2><p class="panel-description">La variación se calcula sobre la venta del año anterior. «Sin dato» indica que falta información y «Sin base» que la venta del año anterior fue cero o negativa.</p></div><div class="form-field"><label for="comparisonMonth">Mes que quieres comparar</label><select id="comparisonMonth"></select></div></div><div class="table-wrap" id="comparisonMonthTable"></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Comparación de años, mes a mes</h2><p class="panel-description">Cada línea suma las sucursales seleccionadas para el producto de la gráfica.</p><p class="form-help" id="comparisonYearStatus" role="status"></p></div></div><div class="panel-body chart chart-tall" id="comparisonYearChart"></div></article>
+      </section>
+      <section class="view" id="view-rotacion" aria-label="Rotación de productos" hidden>
+        <article class="panel">
+          <div class="panel-body">
+            <div class="field-grid">
+              <div class="form-field"><label for="rotationBranch">Sucursal</label><select id="rotationBranch"><option value="001">Corralito</option><option value="003">Calle 7</option><option value="002">Calpulalpan</option></select></div>
+              <div class="form-field"><label for="rotationDays">Días sin venta</label><select id="rotationDays"><option value="7">7 o más días</option><option value="15">15 o más días</option><option value="30" selected>30 o más días</option><option value="60">60 o más días</option><option value="90">90 o más días</option></select></div>
+              <div class="form-field"><label for="rotationSearch">Producto o código</label><input id="rotationSearch" type="search"></div>
+            </div>
+            <p class="form-help">Los días se cuentan hasta la última fecha registrada en Facturas para esa sucursal. La existencia y los lotes se confirmarán al conectar el inventario.</p>
+            <p class="form-help" id="rotationStatus" role="status"></p>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">Producto</th><th scope="col">Código</th><th scope="col">Última venta registrada</th><th scope="col">Días sin venta</th></tr></thead><tbody id="rotationRows"></tbody></table></div>
+          <div class="toolbar panel-body" id="rotationPager" hidden><button class="btn secondary small" id="rotationPrevious" type="button">Anterior</button><button class="btn secondary small" id="rotationNext" type="button">Siguiente</button><span class="form-help" id="rotationPage"></span></div>
+        </article>
       </section>
       <section class="view" id="view-planeacion" aria-label="Planeación de piso" hidden>
         <div class="notice"><span class="notice-icon" data-icon="info"></span><div class="notice-copy"><strong>Una referencia para preparar la siguiente semana</strong><p>Usa la mediana de hasta ocho días comparables recientes por sucursal. Requiere al menos tres observaciones por medida.</p></div></div><article class="panel"><div class="panel-header"><div><h2 class="panel-title">Referencia histórica de los próximos días</h2><p class="panel-description">Por defecto, desde el día siguiente a la última venta de la selección. Puedes ajustar la fecha.</p></div><div class="filter-field"><label for="planningStart">Comenzar el</label><input type="date" id="planningStart"></div></div><div class="table-wrap" id="planningTable"></div><div class="panel-footer">Son referencias de ventas, no cantidades a pedir. Para calcular pedidos todavía faltan inventarios utilizables, compromisos, capacidad y calendario de entrega.</div></article>
@@ -294,6 +310,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=clasificacion-pedidos"></script>
+<script type="module" src="./src/app.mjs?v=rotacion"></script>
 </body>
 </html>
