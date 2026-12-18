@@ -9,7 +9,7 @@ import {createArchiveClient} from './archive-client.mjs?v=rotacion-reciente';
 import {bindRotation} from './rotation-view.mjs?v=rotacion-actualizacion';
 import {bindComparisons} from './comparison-view.mjs?v=variacion-orden';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
-import {bindCedis,bindOperations} from './operations-view.mjs?v=clasificacion-pedidos';
+import {bindCedis,bindOperations} from './operations-view.mjs?v=familia-producto';
 import {closedOn,compareInvoiceMonths,summarizeOrderDay} from './operations.mjs?v=abasto-3';
 
 const $=id=>document.getElementById(id);

@@ -33,6 +33,7 @@ export function bindInventoryReferences({branch,product,canEdit}) {
   const maximum=product.elements.namedItem('stockMax');
   const conservation=product.elements.namedItem('conservation');
   const origin=product.elements.namedItem('origin');
+  const family=product.elements.namedItem('family');
   let capacityBranch, delivery, orderKg=null, partial=false;
 
   function getLimits(code) {
@@ -48,6 +49,7 @@ export function bindInventoryReferences({branch,product,canEdit}) {
     const classification=getClassification(code);
     conservation.value=classification.conservation ?? '';
     origin.value=classification.origin ?? '';
+    family.value=classification.family ?? '';
   }
 
   function getClassification(code) {
@@ -57,7 +59,7 @@ export function bindInventoryReferences({branch,product,canEdit}) {
   function saveClassification(code,classification) {
     if (!canEdit) return;
     const key=referenceKey('clasificacion','catalogo',code);
-    if (classification.conservation || classification.origin) localStorage.setItem(key,JSON.stringify(classification));
+    if (classification.conservation || classification.origin || classification.family) localStorage.setItem(key,JSON.stringify(classification));
     else localStorage.removeItem(key);
   }
 

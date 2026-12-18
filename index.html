@@ -252,6 +252,7 @@
               <div class="form-field"><label for="opsStockMax">Stock máximo (kg)</label><input id="opsStockMax" name="stockMax" type="number" min="0" max="1000000" step="0.001" placeholder="Sin definir"></div>
               <div class="form-field"><label for="opsConservation">Conservación</label><select id="opsConservation" name="conservation"><option value="">Sin clasificar</option><option>Fresco</option><option>Congelado</option></select></div>
               <div class="form-field"><label for="opsOrigin">Origen</label><select id="opsOrigin" name="origin"><option value="">Sin clasificar</option><option>Nacional</option><option>Internacional</option></select></div>
+              <div class="form-field"><label for="opsFamily">Familia del producto</label><input id="opsFamily" name="family" list="opsFamilies" maxlength="80" placeholder="Ej. Abarrotes"><datalist id="opsFamilies"><option value="Abarrotes"></option><option value="Cerdo"></option><option value="Res"></option><option value="Pollo"></option><option value="Pescados y mariscos"></option><option value="Embutidos"></option></datalist></div>
               <div class="form-field"><label for="opsTotal">Venta total prevista (kg)</label><input id="opsTotal" name="total" type="number" min="0" max="1000000" step="0.001" value="0" required><p class="form-help" id="opsReference">Consulta Facturas para obtener una referencia.</p><button class="btn secondary small" id="opsFindReference" type="button">Consultar Facturas</button></div>
               <div class="form-field"><label for="opsWalkIn">Mostrador adicional a los compromisos (kg)</label><input id="opsWalkIn" name="walkIn" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
               <div class="form-field"><label for="opsIncoming">Kilos en camino que llegan a tiempo</label><input id="opsIncoming" name="incoming" type="number" min="0" max="1000000" step="0.001" value="0" required></div>
@@ -315,6 +316,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=rotacion-actualizacion"></script>
+<script type="module" src="./src/app.mjs?v=familia-producto"></script>
 </body>
 </html>
