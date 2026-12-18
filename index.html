@@ -124,10 +124,11 @@
               <div class="form-field"><label for="rotationSort">Ordenar</label><select id="rotationSort"><option value="recent">Última venta más reciente</option><option value="idle">Más días sin venta</option></select></div>
               <div class="form-field"><label for="rotationSearch">Producto o código</label><input id="rotationSearch" type="search"></div>
             </div>
-            <p class="form-help">Los días se calculan por código, entre su última venta y la fecha de corte de Facturas de la sucursal. La existencia y los lotes se confirmarán al conectar el inventario.</p>
+            <p class="form-help">Los días sin venta usan el corte de ventas de la sucursal. El último movimiento tiene su propia fecha porque también puede ser una entrada o un traspaso.</p>
+            <div class="toolbar"><button class="btn secondary small" id="rotationRefresh" type="button">Actualizar vista</button><p class="form-help" id="rotationSyncStatus" role="status"></p></div>
             <p class="form-help" id="rotationStatus" role="status"></p>
           </div>
-          <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">Producto</th><th scope="col">Código</th><th scope="col">Última venta registrada</th><th scope="col">Días sin venta</th></tr></thead><tbody id="rotationRows"></tbody></table></div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">Producto</th><th scope="col">Código</th><th scope="col">Última venta registrada</th><th scope="col">Último movimiento</th><th scope="col">Días sin venta</th></tr></thead><tbody id="rotationRows"></tbody></table></div>
           <div class="toolbar panel-body" id="rotationPager" hidden><button class="btn secondary small" id="rotationPrevious" type="button">Anterior</button><button class="btn secondary small" id="rotationNext" type="button">Siguiente</button><span class="form-help" id="rotationPage"></span></div>
         </article>
       </section>
@@ -314,6 +315,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p>Activa JavaScript para utilizar la herramienta de planeación.</p></noscript>
 <script src="./vendor/xlsx.full.min.js"></script>
-<script type="module" src="./src/app.mjs?v=rotacion-reciente"></script>
+<script type="module" src="./src/app.mjs?v=rotacion-actualizacion"></script>
 </body>
 </html>

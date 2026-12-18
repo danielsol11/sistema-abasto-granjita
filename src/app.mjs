@@ -6,7 +6,7 @@ import {productPareto,renderBars,renderLines,renderPareto} from './charts.mjs?v=
 import {summarizeHistory} from './history.mjs';
 import {bindNavigation} from './navigation.mjs';
 import {createArchiveClient} from './archive-client.mjs?v=rotacion-reciente';
-import {bindRotation} from './rotation-view.mjs?v=rotacion-reciente';
+import {bindRotation} from './rotation-view.mjs?v=rotacion-actualizacion';
 import {bindComparisons} from './comparison-view.mjs?v=variacion-orden';
 import {bindNotesView} from './notes-view.mjs?v=pareto';
 import {bindCedis,bindOperations} from './operations-view.mjs?v=clasificacion-pedidos';

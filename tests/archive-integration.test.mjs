@@ -2,6 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
 import { createArchiveWorkerHandler } from '../src/archive-worker.mjs';
+import { combineRotation } from '../src/rotation-view.mjs';
+
+test('conserva la última venta de Facturas y toma movimiento y corte por separado',()=>{
+  const history={lastDate:'2026-12-04',products:[
+    {code:'9129',name:'Buche',date:'2026-12-04'},
+    {code:'9371',name:'Pacotilla',date:'2026-11-25'},
+  ]};
+  const snapshot={salesThrough:'2026-12-18',products:[
+    {code:'9129',name:'Buche',lastSaleAt:'2026-12-19T03:00:00Z',lastMovementAt:'2026-12-18T15:00:00Z'},
+    {code:'9371',name:'Pacotilla',lastSaleAt:null,lastMovementAt:'2026-12-18T16:00:00Z'},
+  ]};
+  const result=combineRotation(history,snapshot,90);
+  assert.deepEqual(result.products.map(item=>[item.code,item.date,item.days,item.lastMovementAt]),[
+    ['9371','2026-11-25',23,'2026-12-18T16:00:00Z'],['9129','2026-12-18',0,'2026-12-18T15:00:00Z'],
+  ]);
+});
 
 test('CSV worker appends, skips a duplicate, queries and restores a complete archive', async () => {
   const handle = createArchiveWorkerHandler();
